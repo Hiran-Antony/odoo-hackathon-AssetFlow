@@ -1,0 +1,188 @@
+// AssetFlow — Prisma schema (SQLite for zero-setup local dev).
+// Enum-like fields are strings validated by Zod (see src/lib/constants.ts)
+// so switching datasource to PostgreSQL later is a one-line change.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                  String               @id @default(cuid())
+  name                String
+  email               String               @unique
+  password            String
+  role                String               @default("EMPLOYEE") // ADMIN | ASSET_MANAGER | DEPARTMENT_HEAD | EMPLOYEE
+  departmentId        String?
+  department          Department?          @relation(fields: [departmentId], references: [id])
+  status              String               @default("ACTIVE") // ACTIVE | INACTIVE
+  allocations         Allocation[]
+  bookings            Booking[]
+  maintenanceRequests MaintenanceRequest[]
+  activityLogs        ActivityLog[]
+  notifications       Notification[]
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+}
+
+model Department {
+  id        String       @id @default(cuid())
+  name      String
+  headId    String?
+  parentId  String?
+  parent    Department?  @relation("DeptHierarchy", fields: [parentId], references: [id])
+  children  Department[] @relation("DeptHierarchy")
+  status    String       @default("ACTIVE")
+  employees User[]
+  assets    Asset[]
+  createdAt DateTime     @default(now())
+}
+
+model AssetCategory {
+  id        String   @id @default(cuid())
+  name      String
+  fields    String? // JSON string of custom field definitions
+  assets    Asset[]
+  createdAt DateTime @default(now())
+}
+
+model Asset {
+  id                  String               @id @default(cuid())
+  tag                 String               @unique // AF-0001 style
+  name                String
+  categoryId          String
+  category            AssetCategory        @relation(fields: [categoryId], references: [id])
+  serialNumber        String?
+  condition           String               @default("Good")
+  location            String?
+  departmentId        String?
+  department          Department?          @relation(fields: [departmentId], references: [id])
+  status              String               @default("AVAILABLE") // AVAILABLE | ALLOCATED | RESERVED | UNDER_MAINTENANCE | LOST | RETIRED | DISPOSED
+  isBookable          Boolean              @default(false)
+  acquisitionDate     DateTime?
+  acquisitionCost     Float?
+  photoUrl            String?
+  discrepancyCount    Int                  @default(0)
+  allocations         Allocation[]
+  bookings            Booking[]
+  maintenanceRequests MaintenanceRequest[]
+  auditItems          AuditItem[]
+  activityLogs        ActivityLog[]
+  transferRequests    TransferRequest[]
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+
+  @@index([status])
+  @@index([categoryId])
+  @@index([departmentId])
+}
+
+model Allocation {
+  id             String    @id @default(cuid())
+  assetId        String
+  asset          Asset     @relation(fields: [assetId], references: [id])
+  userId         String
+  user           User      @relation(fields: [userId], references: [id])
+  expectedReturn DateTime?
+  returnedAt     DateTime?
+  conditionOut   String?
+  conditionIn    String?
+  status         String    @default("ACTIVE") // ACTIVE | RETURNED | OVERDUE | TRANSFERRED
+  createdAt      DateTime  @default(now())
+
+  @@index([assetId, status])
+}
+
+model TransferRequest {
+  id         String    @id @default(cuid())
+  assetId    String
+  asset      Asset     @relation(fields: [assetId], references: [id])
+  fromUserId String
+  toUserId   String
+  status     String    @default("PENDING") // PENDING | APPROVED | REJECTED
+  approvedBy String?
+  createdAt  DateTime  @default(now())
+  resolvedAt DateTime?
+}
+
+model Booking {
+  id        String   @id @default(cuid())
+  assetId   String
+  asset     Asset    @relation(fields: [assetId], references: [id])
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  startTime DateTime
+  endTime   DateTime
+  status    String   @default("UPCOMING") // UPCOMING | ONGOING | COMPLETED | CANCELLED
+  createdAt DateTime @default(now())
+
+  @@index([assetId, status])
+}
+
+model MaintenanceRequest {
+  id           String    @id @default(cuid())
+  assetId      String
+  asset        Asset     @relation(fields: [assetId], references: [id])
+  userId       String
+  user         User      @relation(fields: [userId], references: [id])
+  issue        String
+  priority     String    @default("MEDIUM") // LOW | MEDIUM | HIGH | CRITICAL
+  photoUrl     String?
+  aiSeverity   String?
+  aiCategory   String?
+  aiSummary    String?
+  status       String    @default("PENDING") // PENDING | APPROVED | REJECTED | IN_PROGRESS | RESOLVED
+  technicianId String?
+  resolvedAt   DateTime?
+  createdAt    DateTime  @default(now())
+}
+
+model AuditCycle {
+  id         String      @id @default(cuid())
+  name       String
+  scope      String
+  startDate  DateTime
+  endDate    DateTime
+  status     String      @default("OPEN") // OPEN | IN_PROGRESS | CLOSED
+  auditorIds String? // JSON array of user ids
+  aiSummary  String?
+  items      AuditItem[]
+  createdAt  DateTime    @default(now())
+}
+
+model AuditItem {
+  id           String     @id @default(cuid())
+  auditCycleId String
+  auditCycle   AuditCycle @relation(fields: [auditCycleId], references: [id])
+  assetId      String
+  asset        Asset      @relation(fields: [assetId], references: [id])
+  finding      String? // VERIFIED | MISSING | DAMAGED
+  notes        String?
+  createdAt    DateTime   @default(now())
+}
+
+model ActivityLog {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  assetId   String?
+  asset     Asset?   @relation(fields: [assetId], references: [id])
+  action    String
+  details   String? // JSON string
+  createdAt DateTime @default(now())
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  title     String
+  message   String
+  read      Boolean  @default(false)
+  type      String
+  createdAt DateTime @default(now())
+}
