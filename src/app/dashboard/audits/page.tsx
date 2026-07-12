@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { Sparkles, ClipboardCheck } from "lucide-react";
 import { api, fmtDate, useUser } from "@/lib/client";
 import { StatusPill, Modal, EmptyState, Spinner, Toast, useToast } from "@/components/ui";
@@ -49,11 +50,16 @@ export default function AuditsPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">Asset Audits</h1>
-        {canManage && (
-          <button className="btn-primary" onClick={() => setCreateOpen(true)}>
-            <ClipboardCheck size={15} /> New audit cycle
-          </button>
-        )}
+        <div className="flex items-center gap-3">
+          <Link href="/dashboard/audits/my-assignments" className="btn-ghost">
+            <ClipboardCheck size={15} /> My Assignments
+          </Link>
+          {canManage && (
+            <button className="btn-primary" onClick={() => setCreateOpen(true)}>
+              <ClipboardCheck size={15} /> New audit cycle
+            </button>
+          )}
+        </div>
       </div>
 
       {!cycles ? <Spinner /> : cycles.length === 0 ? (

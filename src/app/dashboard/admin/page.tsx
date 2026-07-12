@@ -27,6 +27,9 @@ export default function AdminPage() {
   const [deptModal, setDeptModal] = useState(false);
   const [catModal, setCatModal] = useState(false);
   const [promote, setPromote] = useState<Employee | null>(null);
+  const [empSearch, setEmpSearch] = useState("");
+  const [empRole, setEmpRole] = useState("");
+  const [empDept, setEmpDept] = useState("");
 
   const load = useCallback(() => {
     api<{ departments: Department[] }>("/api/org/departments").then((r) => r.ok && setDepartments(r.data.departments));
@@ -68,35 +71,14 @@ export default function AdminPage() {
 
       {tab === "departments" && (
         <div className="card overflow-x-auto p-0">
-          <div className="flex justify-end p-3">
+          <div className="flex justify-between items-center p-3 border-b border-line">
+            <h3 className="font-semibold text-slate-200 ml-2">Department Structure</h3>
             <button className="btn-primary text-xs" onClick={() => setDeptModal(true)}>+ New department</button>
           </div>
           {!departments ? <Spinner /> : (
-            <table className="w-full">
-              <thead><tr>
-                <th className="th">Name</th><th className="th">Head</th><th className="th">Parent</th>
-                <th className="th">Employees</th><th className="th">Assets</th><th className="th">Status</th><th className="th" />
-              </tr></thead>
-              <tbody>
-                {departments.map((d) => (
-                  <tr key={d.id}>
-                    <td className="td font-medium">{d.name}</td>
-                    <td className="td text-slate-400">{d.headName ?? "—"}</td>
-                    <td className="td text-slate-400">{d.parent?.name ?? "—"}</td>
-                    <td className="td">{d._count.employees}</td>
-                    <td className="td">{d._count.assets}</td>
-                    <td className="td">
-                      <span className={`text-xs font-bold ${d.status === "ACTIVE" ? "text-success" : "text-slate-500"}`}>{d.status}</span>
-                    </td>
-                    <td className="td">
-                      <button className="btn-ghost text-xs" onClick={() => toggleDept(d)}>
-                        {d.status === "ACTIVE" ? "Deactivate" : "Activate"}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="p-4">
+              <DepartmentTree departments={departments} onToggle={toggleDept} />
+            </div>
           )}
         </div>
       )}
@@ -121,33 +103,57 @@ export default function AdminPage() {
       )}
 
       {tab === "employees" && (
-        <div className="card overflow-x-auto p-0">
-          {!employees ? <Spinner /> : (
-            <table className="w-full">
-              <thead><tr>
-                <th className="th">Name</th><th className="th">Email</th><th className="th">Department</th>
-                <th className="th">Role</th><th className="th">Status</th><th className="th" />
-              </tr></thead>
-              <tbody>
-                {employees.map((e) => (
-                  <tr key={e.id}>
-                    <td className="td font-medium">{e.name}</td>
-                    <td className="td text-slate-400">{e.email}</td>
-                    <td className="td text-slate-400">{e.department?.name ?? "—"}</td>
-                    <td className="td"><RoleBadge role={e.role} /></td>
-                    <td className="td">
-                      <span className={`text-xs font-bold ${e.status === "ACTIVE" ? "text-success" : "text-slate-500"}`}>{e.status}</span>
-                    </td>
-                    <td className="td">
-                      {e.id !== user.id && (
-                        <button className="btn-ghost text-xs" onClick={() => setPromote(e)}>Promote</button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-3">
+            <input
+              className="input flex-1 min-w-48"
+              placeholder="Search by name or email…"
+              value={empSearch}
+              onChange={e => setEmpSearch(e.target.value)}
+            />
+            <select className="input w-44" value={empRole} onChange={e => setEmpRole(e.target.value)}>
+              <option value="">All roles</option>
+              {ROLES.map(r => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
+            </select>
+            <select className="input w-44" value={empDept} onChange={e => setEmpDept(e.target.value)}>
+              <option value="">All departments</option>
+              {(departments ?? []).map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+          </div>
+          <div className="card overflow-x-auto p-0">
+            {!employees ? <Spinner /> : (
+              <table className="w-full">
+                <thead><tr>
+                  <th className="th">Name</th><th className="th">Email</th><th className="th">Department</th>
+                  <th className="th">Role</th><th className="th">Status</th><th className="th" />
+                </tr></thead>
+                <tbody>
+                  {employees
+                    .filter(e =>
+                      (!empSearch || e.name.toLowerCase().includes(empSearch.toLowerCase()) || e.email.toLowerCase().includes(empSearch.toLowerCase())) &&
+                      (!empRole || e.role === empRole) &&
+                      (!empDept || e.department?.id === empDept)
+                    )
+                    .map((e) => (
+                    <tr key={e.id}>
+                      <td className="td font-medium">{e.name}</td>
+                      <td className="td text-slate-400">{e.email}</td>
+                      <td className="td text-slate-400">{e.department?.name ?? "—"}</td>
+                      <td className="td"><RoleBadge role={e.role} /></td>
+                      <td className="td">
+                        <span className={`text-xs font-bold ${e.status === "ACTIVE" ? "text-success" : "text-slate-500"}`}>{e.status}</span>
+                      </td>
+                      <td className="td">
+                        {e.id !== user.id && (
+                          <button className="btn-ghost text-xs" onClick={() => setPromote(e)}>Promote</button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
         </div>
       )}
 
@@ -276,5 +282,48 @@ function PromoteModal({ employee, departments, onClose, onDone }: {
         <button className="btn-primary w-full justify-center" disabled={busy}>Apply</button>
       </form>
     </Modal>
+  );
+}
+
+function DepartmentTree({ departments, onToggle }: { departments: Department[]; onToggle: (d: Department) => void }) {
+  // Build tree
+  const tree: Record<string, Department[]> = { root: [] };
+  departments.forEach(d => {
+    const p = d.parentId || 'root';
+    if (!tree[p]) tree[p] = [];
+    tree[p].push(d);
+  });
+
+  function Node({ d, depth }: { d: Department; depth: number }) {
+    const children = tree[d.id] || [];
+    return (
+      <div className="flex flex-col gap-2 w-full mt-2">
+        <div className="flex items-center justify-between p-3 border border-line rounded-lg bg-bg/50 hover:bg-white/5 transition-colors" style={{ marginLeft: `${depth * 24}px` }}>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="font-semibold">{d.name}</span>
+              <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${d.status === "ACTIVE" ? "bg-success/20 text-success" : "bg-slate-500/20 text-slate-400"}`}>{d.status}</span>
+            </div>
+            <div className="text-xs text-slate-400 mt-1">
+              Head: {d.headName ?? "—"} · {d._count.employees} employees, {d._count.assets} assets
+            </div>
+          </div>
+          <button className="btn-ghost text-xs" onClick={() => onToggle(d)}>
+            {d.status === "ACTIVE" ? "Deactivate" : "Activate"}
+          </button>
+        </div>
+        {children.map(c => <Node key={c.id} d={c} depth={depth + 1} />)}
+      </div>
+    );
+  }
+
+  if (!tree.root || tree.root.length === 0) {
+    return <EmptyState text="No departments found." />;
+  }
+
+  return (
+    <div className="flex flex-col">
+      {tree.root.map(d => <Node key={d.id} d={d} depth={0} />)}
+    </div>
   );
 }

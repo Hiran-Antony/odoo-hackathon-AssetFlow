@@ -98,15 +98,18 @@ model Allocation {
 }
 
 model TransferRequest {
-  id         String    @id @default(cuid())
-  assetId    String
-  asset      Asset     @relation(fields: [assetId], references: [id])
-  fromUserId String
-  toUserId   String
-  status     String    @default("PENDING") // PENDING | APPROVED | REJECTED
-  approvedBy String?
-  createdAt  DateTime  @default(now())
-  resolvedAt DateTime?
+  id                String    @id @default(cuid())
+  assetId           String
+  asset             Asset     @relation(fields: [assetId], references: [id])
+  fromUserId        String
+  toUserId          String
+  status            String    @default("PENDING") // PENDING | QUEUED | APPROVED | REJECTED | COUNTER_OFFERED
+  queuePosition     Int?
+  counterOfferDate  DateTime?
+  approvedBy        String?
+  notes             String?
+  createdAt         DateTime  @default(now())
+  resolvedAt        DateTime?
 }
 
 model Booking {

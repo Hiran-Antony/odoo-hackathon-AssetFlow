@@ -26,7 +26,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const transitions: Record<string, { from: string[]; to: string }> = {
     approve: { from: ["PENDING"], to: "APPROVED" },
     reject: { from: ["PENDING"], to: "REJECTED" },
-    assign: { from: ["APPROVED"], to: "IN_PROGRESS" },
+    assign: { from: ["APPROVED"], to: "APPROVED" },
     start: { from: ["APPROVED"], to: "IN_PROGRESS" },
     resolve: { from: ["IN_PROGRESS", "APPROVED"], to: "RESOLVED" },
   };

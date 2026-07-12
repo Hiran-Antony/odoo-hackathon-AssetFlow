@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { CalendarClock, XCircle } from "lucide-react";
 import { api, fmtDateTime, useUser } from "@/lib/client";
 import { StatusPill, EmptyState, Toast, useToast } from "@/components/ui";
+import { BookingCalendar } from "@/components/BookingCalendar";
 
 type Asset = { id: string; tag: string; name: string; location: string | null };
 type Booking = {
@@ -29,6 +30,7 @@ export default function BookingsPage() {
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [conflict, setConflict] = useState<ConflictInfo | null>(null);
+  const [liveConflict, setLiveConflict] = useState<ConflictInfo | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -40,6 +42,24 @@ export default function BookingsPage() {
     api<{ bookings: Booking[] }>(url).then((r) => r.ok && setBookings(r.data.bookings));
   }, [assetId]);
   useEffect(() => { loadBookings(); }, [loadBookings]);
+
+  // Live overlap check (debounced 600ms)
+  useEffect(() => {
+    setLiveConflict(null);
+    if (!assetId || !start || !end) return;
+    const startDate = new Date(start);
+    const endDate = new Date(end);
+    if (isNaN(startDate.getTime()) || isNaN(endDate.getTime()) || endDate <= startDate) return;
+    const timer = setTimeout(async () => {
+      const r = await api<{ conflicts?: ConflictInfo['conflicts']; nextAvailable?: ConflictInfo['nextAvailable'] }>(
+        `/api/bookings/check?assetId=${assetId}&startTime=${encodeURIComponent(startDate.toISOString())}&endTime=${encodeURIComponent(endDate.toISOString())}`
+      );
+      if (r.ok && r.data.conflicts && r.data.conflicts.length > 0) {
+        setLiveConflict(r.data as ConflictInfo);
+      }
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [assetId, start, end]);
 
   async function book(e: React.FormEvent) {
     e.preventDefault();
@@ -125,6 +145,11 @@ export default function BookingsPage() {
               </div>
             )}
 
+            {liveConflict && !conflict && (
+              <div className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs text-warning">
+                ⚠ Slot conflict detected — {liveConflict.conflicts.length} existing booking(s) overlap this time.
+              </div>
+            )}
             <button className="btn-primary w-full justify-center" disabled={busy}>
               {busy ? "Checking…" : "Book"}
             </button>
@@ -158,6 +183,7 @@ export default function BookingsPage() {
               ))}
             </ul>
           )}
+          <BookingCalendar bookings={bookings} />
         </div>
       </div>
       {toast && <Toast {...toast} />}

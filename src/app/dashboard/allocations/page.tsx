@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, ArrowRight } from "lucide-react";
+import { AlertTriangle, ArrowRight, Clock, Hash } from "lucide-react";
 import { api, fmtDate, useUser } from "@/lib/client";
-import { StatusPill, Spinner, EmptyState, Toast, useToast } from "@/components/ui";
+import { StatusPill, Spinner, EmptyState, Toast, useToast, Modal } from "@/components/ui";
 
 type Asset = { id: string; tag: string; name: string; status: string };
 type Employee = { id: string; name: string; email: string; role: string };
@@ -16,7 +16,8 @@ type Allocation = {
   asset: Asset; user: { id: string; name: string };
 };
 type Transfer = {
-  id: string; status: string; createdAt: string;
+  id: string; status: string; createdAt: string; queuePosition: number | null;
+  counterOfferDate: string | null; notes: string | null;
   asset: Asset; fromUserName: string; toUserName: string; toUserId: string;
 };
 
@@ -33,6 +34,9 @@ export default function AllocationsPage() {
   const [expectedReturn, setExpectedReturn] = useState("");
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [busy, setBusy] = useState(false);
+  const [counterOfferModal, setCounterOfferModal] = useState<Transfer | null>(null);
+  const [counterDate, setCounterDate] = useState("");
+  const [counterNotes, setCounterNotes] = useState("");
 
   const load = useCallback(() => {
     api<{ assets: Asset[] }>("/api/assets").then((r) => r.ok && setAssets(r.data.assets));
@@ -42,7 +46,6 @@ export default function AllocationsPage() {
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  // PREDICTIVE CONFLICT CHECK — fires on asset selection, before submit
   useEffect(() => {
     setConflict(null);
     if (!assetId) return;
@@ -71,11 +74,16 @@ export default function AllocationsPage() {
 
   async function requestTransfer() {
     if (!conflict?.heldBy) return;
-    const r = await api<{ error?: string }>("/api/transfers", {
+    const r = await api<{ error?: string; isQueued?: boolean; queuePosition?: number }>("/api/transfers", {
       method: "POST",
       body: JSON.stringify({ assetId, toUserId: employeeId || undefined }),
     });
-    if (r.ok) { show("Transfer request created"); load(); }
+    if (r.ok) {
+      show(r.data.isQueued
+        ? `Added to transfer queue at position #${r.data.queuePosition}`
+        : "Transfer request created");
+      load();
+    }
     else show(r.data.error ?? "Failed", "error");
   }
 
@@ -88,6 +96,16 @@ export default function AllocationsPage() {
     else show(r.data.error ?? "Failed", "error");
   }
 
+  async function submitCounterOffer() {
+    if (!counterOfferModal || !counterDate) return;
+    const r = await api<{ error?: string }>(`/api/transfers/${counterOfferModal.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ action: "COUNTER_OFFER", counterOfferDate: counterDate, notes: counterNotes }),
+    });
+    if (r.ok) { show("Counter-offer sent"); setCounterOfferModal(null); setCounterDate(""); setCounterNotes(""); load(); }
+    else show(r.data.error ?? "Failed", "error");
+  }
+
   async function markReturned(id: string) {
     const r = await api<{ error?: string }>(`/api/allocations/${id}/return`, {
       method: "POST",
@@ -96,6 +114,14 @@ export default function AllocationsPage() {
     if (r.ok) { show("Marked returned — asset AVAILABLE again"); load(); }
     else show(r.data.error ?? "Failed", "error");
   }
+
+  const transferStatusColor: Record<string, string> = {
+    PENDING: "RESERVED",
+    QUEUED: "ALLOCATED",
+    APPROVED: "AVAILABLE",
+    REJECTED: "LOST",
+    COUNTER_OFFERED: "UNDER_MAINTENANCE",
+  };
 
   return (
     <div className="space-y-6">
@@ -116,7 +142,6 @@ export default function AllocationsPage() {
                 </select>
               </div>
 
-              {/* CONFLICT PANEL — appears live before submit */}
               {conflict && (
                 <div className="fade-up rounded-lg border border-danger/40 bg-danger/10 p-4">
                   <p className="mb-2 flex items-center gap-2 font-semibold text-danger">
@@ -181,14 +206,34 @@ export default function AllocationsPage() {
                     <p className="font-medium">
                       <span className="font-mono text-xs text-primary">{t.asset.tag}</span> {t.asset.name}
                     </p>
-                    <StatusPill status={t.status === "PENDING" ? "RESERVED" : t.status === "APPROVED" ? "AVAILABLE" : "LOST"} />
+                    <StatusPill status={transferStatusColor[t.status] ?? "RESERVED"} />
                   </div>
                   <p className="mt-1 text-xs text-slate-400">
                     {t.fromUserName} <ArrowRight size={11} className="inline" /> {t.toUserName} · {fmtDate(t.createdAt)}
                   </p>
+                  {t.status === "QUEUED" && t.queuePosition && (
+                    <p className="mt-1 flex items-center gap-1 text-xs text-warning">
+                      <Hash size={11} /> Queue position #{t.queuePosition} — waiting for approval
+                    </p>
+                  )}
+                  {t.status === "COUNTER_OFFERED" && t.counterOfferDate && (
+                    <p className="mt-1 flex items-center gap-1 text-xs text-primary">
+                      <Clock size={11} /> Counter-offer: suggested return by {fmtDate(t.counterOfferDate)}
+                      {t.notes && <span className="ml-1 text-slate-400">— {t.notes}</span>}
+                    </p>
+                  )}
                   {t.status === "PENDING" && canApprove && (
-                    <div className="mt-2 flex gap-2">
+                    <div className="mt-2 flex flex-wrap gap-2">
                       <button className="btn-success text-xs" onClick={() => decideTransfer(t.id, "APPROVED")}>Approve</button>
+                      <button className="btn-danger text-xs" onClick={() => decideTransfer(t.id, "REJECTED")}>Reject</button>
+                      <button className="btn-ghost text-xs" onClick={() => { setCounterOfferModal(t); setCounterDate(""); setCounterNotes(""); }}>
+                        Counter-offer
+                      </button>
+                    </div>
+                  )}
+                  {t.status === "COUNTER_OFFERED" && canApprove && (
+                    <div className="mt-2 flex gap-2">
+                      <button className="btn-success text-xs" onClick={() => decideTransfer(t.id, "APPROVED")}>Accept & Approve</button>
                       <button className="btn-danger text-xs" onClick={() => decideTransfer(t.id, "REJECTED")}>Reject</button>
                     </div>
                   )}
@@ -234,6 +279,27 @@ export default function AllocationsPage() {
           </table>
         )}
       </div>
+
+      <Modal open={!!counterOfferModal} onClose={() => setCounterOfferModal(null)} title="Propose Counter-Offer">
+        <div className="space-y-3">
+          <p className="text-sm text-slate-400">
+            Suggest an alternate expected return date for <strong>{counterOfferModal?.asset.name}</strong>.
+            The requester will be notified.
+          </p>
+          <div>
+            <label className="label">Suggested return date</label>
+            <input className="input" type="date" value={counterDate} onChange={e => setCounterDate(e.target.value)} required />
+          </div>
+          <div>
+            <label className="label">Notes (optional)</label>
+            <textarea className="input min-h-20" value={counterNotes} onChange={e => setCounterNotes(e.target.value)} placeholder="e.g. Asset needed for project until this date…" />
+          </div>
+          <button className="btn-primary w-full justify-center" onClick={submitCounterOffer} disabled={!counterDate}>
+            Send Counter-Offer
+          </button>
+        </div>
+      </Modal>
+
       {toast && <Toast {...toast} />}
     </div>
   );

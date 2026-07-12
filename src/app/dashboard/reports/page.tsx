@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   PieChart, Pie, Cell, ResponsiveContainer, BarChart, Bar, XAxis, YAxis,
   Tooltip, LineChart, Line, CartesianGrid,
@@ -8,6 +8,7 @@ import {
 import { api } from "@/lib/client";
 import { Spinner, EmptyState } from "@/components/ui";
 import { STATUS_COLORS } from "@/lib/constants";
+import { Download, FileText } from "lucide-react";
 
 type Report = {
   statusDonut: { name: string; value: number }[];
@@ -25,8 +26,18 @@ const TOOLTIP_STYLE = {
   color: "#F1F5F9",
 };
 
+function exportCSV(data: { name: string; value: number }[], filename: string, headers = ["Name", "Count"]) {
+  const rows = [headers, ...data.map(d => [d.name, String(d.value)])];
+  const csv = rows.map(r => r.map(c => `"${c}"`).join(",")).join("\n");
+  const blob = new Blob([csv], { type: "text/csv" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a"); a.href = url; a.download = filename; a.click();
+  URL.revokeObjectURL(url);
+}
+
 export default function ReportsPage() {
   const [data, setData] = useState<Report | null>(null);
+  const reportRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     api<Report>("/api/reports").then((r) => r.ok && setData(r.data));
@@ -35,7 +46,7 @@ export default function ReportsPage() {
   if (!data) return <Spinner />;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" ref={reportRef}>
       <div className="flex items-baseline justify-between">
         <h1 className="text-2xl font-bold">Reports &amp; Analytics</h1>
         <p className="text-sm text-slate-400">
@@ -45,7 +56,12 @@ export default function ReportsPage() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="card">
-          <h2 className="mb-2 font-semibold">Asset status distribution</h2>
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="font-semibold">Asset status distribution</h2>
+            <button className="btn-ghost text-xs" onClick={() => exportCSV(data.statusDonut, "status-distribution.csv")}>
+              <Download size={12} /> CSV
+            </button>
+          </div>
           <ResponsiveContainer width="100%" height={260}>
             <PieChart>
               <Pie data={data.statusDonut} dataKey="value" nameKey="name" innerRadius={60} outerRadius={95} paddingAngle={3}>
@@ -67,7 +83,12 @@ export default function ReportsPage() {
         </div>
 
         <div className="card">
-          <h2 className="mb-2 font-semibold">Allocation activity — last 30 days</h2>
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="font-semibold">Allocation activity — last 30 days</h2>
+            <button className="btn-ghost text-xs" onClick={() => exportCSV(data.allocationTrend.map(d => ({ name: d.date, value: d.count })), "allocation-trend.csv", ["Date", "Count"])}>
+              <Download size={12} /> CSV
+            </button>
+          </div>
           <ResponsiveContainer width="100%" height={280}>
             <LineChart data={data.allocationTrend}>
               <CartesianGrid stroke="#2A2D3A" strokeDasharray="3 3" />
@@ -80,7 +101,12 @@ export default function ReportsPage() {
         </div>
 
         <div className="card">
-          <h2 className="mb-2 font-semibold">Maintenance frequency by category</h2>
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="font-semibold">Maintenance frequency by category</h2>
+            <button className="btn-ghost text-xs" onClick={() => exportCSV(data.maintByCategory, "maintenance-by-category.csv")}>
+              <Download size={12} /> CSV
+            </button>
+          </div>
           <ResponsiveContainer width="100%" height={260}>
             <BarChart data={data.maintByCategory}>
               <CartesianGrid stroke="#2A2D3A" strokeDasharray="3 3" />
@@ -93,7 +119,12 @@ export default function ReportsPage() {
         </div>
 
         <div className="card">
-          <h2 className="mb-2 font-semibold">Assets by department</h2>
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="font-semibold">Assets by department</h2>
+            <button className="btn-ghost text-xs" onClick={() => exportCSV(data.deptAllocation, "assets-by-dept.csv")}>
+              <Download size={12} /> CSV
+            </button>
+          </div>
           <ResponsiveContainer width="100%" height={260}>
             <BarChart data={data.deptAllocation} layout="vertical">
               <CartesianGrid stroke="#2A2D3A" strokeDasharray="3 3" />
@@ -107,7 +138,12 @@ export default function ReportsPage() {
       </div>
 
       <div className="card">
-        <h2 className="mb-3 font-semibold text-danger">⚠ Retirement candidates (repeat audit discrepancies)</h2>
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="font-semibold text-danger">⚠ Retirement candidates (repeat audit discrepancies)</h2>
+          <button className="btn-ghost text-xs" onClick={() => exportCSV(data.retirementCandidates.map(a => ({ name: `${a.tag} - ${a.name}`, value: a.discrepancyCount })), "retirement-candidates.csv", ["Asset", "Discrepancy Count"])}>
+            <Download size={12} /> CSV
+          </button>
+        </div>
         {data.retirementCandidates.length === 0 ? (
           <EmptyState text="No assets flagged across multiple audit cycles." />
         ) : (

@@ -9,6 +9,7 @@ type Asset = { id: string; tag: string; name: string; status: string };
 type Request = {
   id: string; issue: string; priority: string; status: string; createdAt: string;
   photoUrl: string | null; aiSeverity: string | null; aiCategory: string | null; aiSummary: string | null;
+  technicianId: string | null;
   asset: { id: string; tag: string; name: string; status: string };
   user: { id: string; name: string };
 };
@@ -23,22 +24,28 @@ export default function MaintenancePage() {
   const { toast, show } = useToast();
   const [requests, setRequests] = useState<Request[] | null>(null);
   const [assets, setAssets] = useState<Asset[]>([]);
+  const [employees, setEmployees] = useState<Array<{id: string; name: string; email: string}>>([]);
   const [createOpen, setCreateOpen] = useState(false);
+  const [assignTarget, setAssignTarget] = useState<string | null>(null);
+  const [selectedTech, setSelectedTech] = useState("");
 
   const load = useCallback(() => {
     api<{ requests: Request[] }>("/api/maintenance").then((r) => r.ok && setRequests(r.data.requests));
     api<{ assets: Asset[] }>("/api/assets").then((r) => r.ok && setAssets(r.data.assets));
+    api<{ employees: { id: string; name: string; email: string }[] }>("/api/org/employees").then((r) => r.ok && setEmployees(r.data.employees));
   }, []);
   useEffect(() => { load(); }, [load]);
 
   const canManage = user && ["ADMIN", "ASSET_MANAGER"].includes(user.role);
 
-  async function act(id: string, action: string) {
+  async function act(id: string, action: string, technicianId?: string) {
+    const body: Record<string, string> = { action };
+    if (technicianId) body.technicianId = technicianId;
     const r = await api<{ error?: string }>(`/api/maintenance/${id}`, {
       method: "PATCH",
-      body: JSON.stringify({ action }),
+      body: JSON.stringify(body),
     });
-    if (r.ok) { show(`Request ${action}d`.replace("ed", action === "approve" ? "approved" : `${action}d`)); load(); }
+    if (r.ok) { show(`${action.charAt(0).toUpperCase() + action.slice(1)}d successfully`); load(); }
     else show(r.data.error ?? "Failed", "error");
   }
 
@@ -108,7 +115,14 @@ export default function MaintenancePage() {
                   )}
                 </div>
 
-                <p className="mt-2 text-xs text-slate-500">Raised by {m.user.name} · {fmtDate(m.createdAt)}</p>
+                <p className="mt-2 text-xs text-slate-500">
+                  Raised by {m.user.name} · {fmtDate(m.createdAt)}
+                  {m.technicianId && (
+                    <span className="ml-2 text-primary">
+                      🔧 {employees.find(e => e.id === m.technicianId)?.name ?? "Technician assigned"}
+                    </span>
+                  )}
+                </p>
 
                 {canManage && (
                   <div className="mt-3 flex flex-wrap gap-2">
@@ -119,7 +133,10 @@ export default function MaintenancePage() {
                       </>
                     )}
                     {m.status === "APPROVED" && (
-                      <button className="btn-ghost text-xs" onClick={() => act(m.id, "start")}>Start work</button>
+                      <>
+                        <button className="btn-ghost text-xs" onClick={() => { setAssignTarget(m.id); setSelectedTech(m.technicianId ?? ""); }}>Assign technician</button>
+                        <button className="btn-ghost text-xs" onClick={() => act(m.id, "start")}>Start work</button>
+                      </>
                     )}
                     {["APPROVED", "IN_PROGRESS"].includes(m.status) && (
                       <button className="btn-success text-xs" onClick={() => act(m.id, "resolve")}>Resolve → Available</button>
@@ -129,6 +146,36 @@ export default function MaintenancePage() {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Technician assignment modal */}
+      {assignTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setAssignTarget(null)}>
+          <div className="card fade-up w-full max-w-sm" onClick={e => e.stopPropagation()}>
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="font-semibold">Assign Technician</h3>
+              <button onClick={() => setAssignTarget(null)} className="text-slate-400 hover:text-white">✕</button>
+            </div>
+            <div className="space-y-3">
+              <div>
+                <label className="label">Select technician</label>
+                <select className="input" value={selectedTech} onChange={e => setSelectedTech(e.target.value)}>
+                  <option value="">Unassigned</option>
+                  {employees.map(e => <option key={e.id} value={e.id}>{e.name} ({e.email})</option>)}
+                </select>
+              </div>
+              <button
+                className="btn-primary w-full justify-center"
+                onClick={async () => {
+                  await act(assignTarget, "assign", selectedTech || undefined);
+                  setAssignTarget(null);
+                }}
+              >
+                Save assignment
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

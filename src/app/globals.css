@@ -69,3 +69,24 @@ body {
   to { opacity: 1; transform: translateY(0); }
 }
 .fade-up { animation: fade-up 0.3s ease-out; }
+
+/* Light mode */
+.light-mode {
+  --bg: #f8fafc;
+  --surface: #ffffff;
+  --border: #e2e8f0;
+  --text: #0f172a;
+  --muted: #64748b;
+}
+
+.light-mode body {
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* Mobile responsive tables */
+@media (max-width: 768px) {
+  .overflow-x-auto table {
+    min-width: 600px;
+  }
+}
