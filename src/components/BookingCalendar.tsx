@@ -62,10 +62,10 @@ export function BookingCalendar({ bookings }: { bookings: Booking[] }) {
       <div className="overflow-x-auto">
         <div className="min-w-[600px]">
           {/* Header */}
-          <div className="grid grid-cols-8 border-b border-line pb-2 mb-2">
-            <div className="text-xs text-slate-500 font-medium pt-1">Time</div>
+          <div className="flex border-b border-line pb-2 mb-2">
+            <div className="w-16 shrink-0 text-xs text-slate-500 font-medium pt-1 text-right pr-4">Time</div>
             {daysInWeek.map(d => (
-              <div key={d.toISOString()} className={`text-center text-sm ${d.toDateString() === new Date().toDateString() ? 'text-primary font-bold' : 'text-slate-400'}`}>
+              <div key={d.toISOString()} className={`flex-1 text-center text-sm ${d.toDateString() === new Date().toDateString() ? 'text-primary font-bold' : 'text-slate-400'}`}>
                 <div className="text-xs uppercase">{d.toLocaleDateString(undefined, { weekday: 'short' })}</div>
                 <div>{d.getDate()}</div>
               </div>
@@ -73,52 +73,60 @@ export function BookingCalendar({ bookings }: { bookings: Booking[] }) {
           </div>
 
           {/* Grid */}
-          <div className="relative border-l border-line">
-            {hours.map(h => (
-              <div key={h} className="grid grid-cols-8 border-b border-line/50 min-h-[60px]">
-                <div className="text-xs text-slate-500 pr-2 -translate-y-2">{h}:00</div>
-                {daysInWeek.map((d, i) => (
-                  <div key={i} className="border-l border-line/50 relative">
-                  </div>
-                ))}
-              </div>
-            ))}
+          <div className="relative flex border-l border-t border-line mt-4">
+            {/* Time column */}
+            <div className="w-16 shrink-0 border-r border-line/50">
+              {hours.map(h => (
+                <div key={h} className="h-[60px] border-b border-line/50 relative">
+                  <div className="absolute -top-2.5 right-2 text-xs text-slate-500 bg-bg px-1">{h}:00</div>
+                </div>
+              ))}
+            </div>
 
-            {/* Overlays */}
-            {daysInWeek.map((d, colIndex) => {
+            {/* Day columns */}
+            {daysInWeek.map((d) => {
               const dayBookings = getDayBookings(d);
-              return dayBookings.map(b => {
-                const start = new Date(b.startTime);
-                const end = new Date(b.endTime);
-                
-                const startHour = start.getHours() + start.getMinutes() / 60;
-                const endHour = end.getHours() + end.getMinutes() / 60;
-                
-                if (startHour >= 20 || endHour <= 8) return null; // Outside calendar view
+              return (
+                <div key={d.toISOString()} className="flex-1 relative border-r border-line/50">
+                  {/* Background cells */}
+                  {hours.map(h => (
+                    <div key={h} className="h-[60px] border-b border-line/50"></div>
+                  ))}
+                  
+                  {/* Events for this day */}
+                  {dayBookings.map(b => {
+                    const start = new Date(b.startTime);
+                    const end = new Date(b.endTime);
+                    const startHour = start.getHours() + start.getMinutes() / 60;
+                    const endHour = end.getHours() + end.getMinutes() / 60;
+                    
+                    if (startHour >= 20 || endHour <= 8) return null; // Outside view
 
-                const clampedStart = Math.max(8, startHour);
-                const clampedEnd = Math.min(20, endHour);
-                
-                const top = (clampedStart - 8) * 60;
-                const height = (clampedEnd - clampedStart) * 60;
-                
-                return (
-                  <div 
-                    key={b.id} 
-                    className="absolute bg-primary/20 border-l-2 border-primary rounded-r p-1 text-[10px] overflow-hidden hover:z-10 hover:bg-primary/30 transition-colors cursor-pointer"
-                    style={{ 
-                      top: `${top}px`, 
-                      height: `${height}px`, 
-                      left: `calc(${12.5 * (colIndex + 1)}% + 4px)`, 
-                      width: `calc(12.5% - 8px)`
-                    }}
-                    title={`${fmtDateTime(b.startTime)} - ${fmtDateTime(b.endTime)}\n${b.asset.tag} by ${b.user.name}`}
-                  >
-                    <div className="font-bold text-primary leading-tight truncate">{b.asset.tag}</div>
-                    <div className="text-slate-300 leading-tight truncate">{b.user.name}</div>
-                  </div>
-                );
-              });
+                    const clampedStart = Math.max(8, startHour);
+                    const clampedEnd = Math.min(20, endHour);
+                    
+                    const top = (clampedStart - 8) * 60;
+                    const height = (clampedEnd - clampedStart) * 60;
+                    
+                    return (
+                      <div 
+                        key={b.id} 
+                        className="absolute bg-primary/20 border-l-2 border-primary rounded-r p-1 text-[10px] overflow-hidden hover:z-10 hover:bg-primary/30 transition-colors cursor-pointer shadow-sm"
+                        style={{ 
+                          top: `${top}px`, 
+                          height: `${height}px`, 
+                          left: '4px', 
+                          right: '4px'
+                        }}
+                        title={`${fmtDateTime(b.startTime)} - ${fmtDateTime(b.endTime)}\n${b.asset.tag} by ${b.user.name}`}
+                      >
+                        <div className="font-bold text-primary leading-tight truncate">{b.asset.tag}</div>
+                        <div className="text-slate-300 leading-tight truncate">{b.user.name}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
             })}
           </div>
         </div>
