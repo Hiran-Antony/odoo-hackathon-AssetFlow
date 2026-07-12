@@ -63,7 +63,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       sidebarOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
     }`}>
       <div className="flex items-center gap-2 px-5 py-5">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary font-bold text-white">A</div>
+        <img src="/logo.jpg" alt="AssetFlow Logo" className="h-8 w-8 rounded-lg object-cover" />
         <span className="text-lg font-bold tracking-tight">AssetFlow</span>
         <button
           className="ml-auto md:hidden text-slate-400 hover:text-white"

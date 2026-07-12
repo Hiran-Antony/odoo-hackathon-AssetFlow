@@ -17,7 +17,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
       <div className="hidden flex-1 flex-col justify-between border-r border-line bg-surface p-10 lg:flex">
         <div>
           <div className="flex items-center gap-2">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary font-bold text-white">A</div>
+            <img src="/logo.jpg" alt="AssetFlow Logo" className="h-9 w-9 rounded-lg object-cover" />
             <span className="text-xl font-bold tracking-tight">AssetFlow</span>
           </div>
         </div>
