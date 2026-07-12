@@ -7,6 +7,8 @@ import {
 } from "recharts";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import jsPDF from "jspdf";
+import html2canvas from "html2canvas";
 import { api } from "@/lib/client";
 import { Spinner, EmptyState } from "@/components/ui";
 import { STATUS_COLORS } from "@/lib/constants";
@@ -49,6 +51,7 @@ function exportCSV(data: { name: string; value: number }[], filename: string, he
 export default function ReportsPage() {
   const [data, setData] = useState<Report | null>(null);
   const reportRef = useRef<HTMLDivElement>(null);
+  const auditReportRef = useRef<HTMLDivElement>(null);
   const [auditReport, setAuditReport] = useState<AuditReport | null>(null);
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditCooldown, setAuditCooldown] = useState(false);
@@ -81,15 +84,53 @@ export default function ReportsPage() {
     setTimeout(() => setAuditCooldown(false), 30000); // 30s cooldown
   }
 
-  function downloadMarkdown() {
-    if (!auditReport?.markdown) return;
-    const blob = new Blob([auditReport.markdown], { type: "text/markdown" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `audit-report-${new Date().toISOString().slice(0, 10)}.md`;
-    a.click();
-    URL.revokeObjectURL(url);
+  async function downloadCardPDF(id: string, filename: string) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    try {
+      const canvas = await html2canvas(el, { backgroundColor: "#1A1D26", scale: 2 });
+      const imgData = canvas.toDataURL("image/png");
+      const pdf = new jsPDF("l", "mm", "a4");
+      const pdfWidth = pdf.internal.pageSize.getWidth();
+      const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
+      pdf.addImage(imgData, "PNG", 0, 0, pdfWidth, pdfHeight);
+      pdf.save(`${filename}.pdf`);
+    } catch (e) {
+      console.error("PDF generation failed", e);
+    }
+  }
+
+  async function downloadPDF() {
+    if (!auditReport) return;
+    const el = document.getElementById("pdf-export-container");
+    if (!el) return;
+    try {
+      const canvas = await html2canvas(el, {
+        backgroundColor: "#ffffff",
+        scale: 2,
+      });
+      const imgData = canvas.toDataURL("image/png");
+      const pdf = new jsPDF("p", "mm", "a4");
+      const pdfWidth = pdf.internal.pageSize.getWidth();
+      const pageHeight = pdf.internal.pageSize.getHeight();
+      const imgHeight = (canvas.height * pdfWidth) / canvas.width;
+      let heightLeft = imgHeight;
+      let position = 0;
+
+      pdf.addImage(imgData, "PNG", 0, position, pdfWidth, imgHeight);
+      heightLeft -= pageHeight;
+
+      while (heightLeft > 0) {
+        position = heightLeft - imgHeight;
+        pdf.addPage();
+        pdf.addImage(imgData, "PNG", 0, position, pdfWidth, imgHeight);
+        heightLeft -= pageHeight;
+      }
+      
+      pdf.save(`audit-report-${new Date().toISOString().slice(0, 10)}.pdf`);
+    } catch (e) {
+      console.error("PDF generation failed", e);
+    }
   }
 
   if (!data) return <Spinner />;
@@ -104,11 +145,11 @@ export default function ReportsPage() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <div className="card">
+        <div className="card" id="chart-status">
           <div className="mb-2 flex items-center justify-between">
             <h2 className="font-semibold">Asset status distribution</h2>
-            <button className="btn-ghost text-xs" onClick={() => exportCSV(data.statusDonut, "status-distribution.csv")}>
-              <Download size={12} /> CSV
+            <button className="btn-ghost text-xs" onClick={() => downloadCardPDF("chart-status", "status-distribution")}>
+              <Download size={12} /> PDF
             </button>
           </div>
           <ResponsiveContainer width="100%" height={260}>
@@ -131,11 +172,11 @@ export default function ReportsPage() {
           </div>
         </div>
 
-        <div className="card">
+        <div className="card" id="chart-allocation">
           <div className="mb-2 flex items-center justify-between">
             <h2 className="font-semibold">Allocation activity — last 30 days</h2>
-            <button className="btn-ghost text-xs" onClick={() => exportCSV(data.allocationTrend.map(d => ({ name: d.date, value: d.count })), "allocation-trend.csv", ["Date", "Count"])}>
-              <Download size={12} /> CSV
+            <button className="btn-ghost text-xs" onClick={() => downloadCardPDF("chart-allocation", "allocation-trend")}>
+              <Download size={12} /> PDF
             </button>
           </div>
           <ResponsiveContainer width="100%" height={280}>
@@ -149,11 +190,11 @@ export default function ReportsPage() {
           </ResponsiveContainer>
         </div>
 
-        <div className="card">
+        <div className="card" id="chart-maint">
           <div className="mb-2 flex items-center justify-between">
             <h2 className="font-semibold">Maintenance frequency by category</h2>
-            <button className="btn-ghost text-xs" onClick={() => exportCSV(data.maintByCategory, "maintenance-by-category.csv")}>
-              <Download size={12} /> CSV
+            <button className="btn-ghost text-xs" onClick={() => downloadCardPDF("chart-maint", "maintenance-frequency")}>
+              <Download size={12} /> PDF
             </button>
           </div>
           <ResponsiveContainer width="100%" height={260}>
@@ -167,11 +208,11 @@ export default function ReportsPage() {
           </ResponsiveContainer>
         </div>
 
-        <div className="card">
+        <div className="card" id="chart-dept">
           <div className="mb-2 flex items-center justify-between">
             <h2 className="font-semibold">Assets by department</h2>
-            <button className="btn-ghost text-xs" onClick={() => exportCSV(data.deptAllocation, "assets-by-dept.csv")}>
-              <Download size={12} /> CSV
+            <button className="btn-ghost text-xs" onClick={() => downloadCardPDF("chart-dept", "assets-by-dept")}>
+              <Download size={12} /> PDF
             </button>
           </div>
           <ResponsiveContainer width="100%" height={260}>
@@ -186,11 +227,11 @@ export default function ReportsPage() {
         </div>
       </div>
 
-      <div className="card">
+      <div className="card" id="chart-retirement">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="font-semibold text-danger">⚠ Retirement candidates (repeat audit discrepancies)</h2>
-          <button className="btn-ghost text-xs" onClick={() => exportCSV(data.retirementCandidates.map(a => ({ name: `${a.tag} - ${a.name}`, value: a.discrepancyCount })), "retirement-candidates.csv", ["Asset", "Discrepancy Count"])}>
-            <Download size={12} /> CSV
+          <button className="btn-ghost text-xs" onClick={() => downloadCardPDF("chart-retirement", "retirement-candidates")}>
+            <Download size={12} /> PDF
           </button>
         </div>
         {data.retirementCandidates.length === 0 ? (
@@ -219,12 +260,12 @@ export default function ReportsPage() {
           </h2>
           <div className="flex gap-2">
             {auditReport && (
-              <button className="btn-ghost text-xs" onClick={downloadMarkdown}>
-                <Download size={13} /> Download Markdown
+              <button className="flex h-9 items-center gap-2 rounded-xl border border-line bg-surface px-4 text-xs font-medium text-slate-200 transition-colors hover:bg-white/5" onClick={downloadPDF}>
+                <Download size={13} /> Download PDF
               </button>
             )}
             <button
-              className="btn-primary text-xs"
+              className="flex h-9 items-center gap-2 rounded-xl bg-primary px-4 text-xs font-medium text-white transition-all hover:bg-indigo-500 disabled:opacity-50"
               onClick={generateReport}
               disabled={auditCooldown || auditLoading}
             >
@@ -246,7 +287,7 @@ export default function ReportsPage() {
         )}
 
         {auditReport && (
-          <div className="fade-up space-y-4">
+          <div className="fade-up space-y-4" ref={auditReportRef}>
             <div className="rounded-lg border border-primary/30 bg-primary/10 px-4 py-3">
               <h3 className="text-lg font-bold text-primary">{auditReport.title}</h3>
               <p className="mt-1 text-xs text-slate-400">
@@ -268,6 +309,28 @@ export default function ReportsPage() {
                 </div>
               </div>
             ))}
+
+            {/* Off-screen perfect PDF container */}
+            <div className="absolute left-[-9999px] top-[-9999px]">
+              <div id="pdf-export-container" className="w-[800px] bg-white p-12 text-black" style={{ fontFamily: "Arial, sans-serif" }}>
+                <h1 className="text-3xl font-bold mb-2 text-black">{auditReport.title}</h1>
+                <p className="text-sm text-gray-500 mb-8 pb-4 border-b border-gray-200">
+                  Generated: {new Date(auditReport.generated_timestamp).toLocaleString()} {auditReport.source === "ai" && "· AI-generated"}
+                </p>
+                <div className="mb-8">
+                  <h2 className="text-xl font-bold mb-3 text-black">Executive Summary</h2>
+                  <p className="text-base text-gray-800 leading-relaxed">{auditReport.executive_summary}</p>
+                </div>
+                {auditReport.sections.map((section, i) => (
+                  <div key={i} className="mb-8">
+                    <h2 className="text-xl font-bold mb-3 text-black">{section.heading}</h2>
+                    <div className="prose prose-base max-w-none text-gray-800 leading-relaxed [&_table]:w-full [&_th]:text-left [&_th]:pb-2 [&_th]:border-b-2 [&_th]:border-gray-300 [&_td]:py-2 [&_td]:border-b [&_td]:border-gray-200">
+                      <ReactMarkdown remarkPlugins={[remarkGfm]}>{section.content}</ReactMarkdown>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         )}
 
