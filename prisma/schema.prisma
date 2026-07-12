@@ -76,6 +76,8 @@ model Asset {
   activityLogs        ActivityLog[]
   transferRequests    TransferRequest[]
   marketplaceListings MarketplaceListing[]
+  damageAssessments   DamageAssessment[]
+  maintenanceAlerts   MaintenanceAlert[]
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt
 
@@ -220,4 +222,36 @@ model MarketplaceListing {
   toDepartmentId   String?
   createdAt        DateTime  @default(now())
   resolvedAt       DateTime?
+}
+
+model DamageAssessment {
+  id                String   @id @default(cuid())
+  assetId           String
+  asset             Asset    @relation(fields: [assetId], references: [id])
+  severityScore     Int      // 1-10
+  damageType        String   // Physical|Liquid|Electrical|Cosmetic|Structural
+  detailedFindings  String
+  repairCostBracket String
+  recommendedAction String
+  confidence        Float
+  imageUrl          String?
+  modelUsed         String?
+  createdAt         DateTime @default(now())
+
+  @@index([assetId])
+}
+
+model MaintenanceAlert {
+  id             String    @id @default(cuid())
+  assetId        String
+  asset          Asset     @relation(fields: [assetId], references: [id])
+  alertType      String
+  priority       String    // High|Medium|Low
+  recommendation String
+  actionByDate   String?
+  modelUsed      String?
+  dismissedAt    DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([assetId])
 }
