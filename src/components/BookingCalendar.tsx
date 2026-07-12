@@ -53,7 +53,7 @@ export function BookingCalendar({ bookings }: { bookings: Booking[] }) {
         <div className="flex items-center gap-2">
           <button onClick={prevWeek} className="p-1 hover:bg-white/10 rounded"><ChevronLeft size={18} /></button>
           <span className="text-sm font-medium">
-            {daysInWeek[0].toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} - {daysInWeek[6].toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+            {daysInWeek[0].toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} - {daysInWeek[6].toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
           </span>
           <button onClick={nextWeek} className="p-1 hover:bg-white/10 rounded"><ChevronRight size={18} /></button>
         </div>
@@ -66,7 +66,7 @@ export function BookingCalendar({ bookings }: { bookings: Booking[] }) {
             <div className="w-16 shrink-0 text-xs text-slate-500 font-medium pt-1 text-right pr-4">Time</div>
             {daysInWeek.map(d => (
               <div key={d.toISOString()} className={`flex-1 text-center text-sm ${d.toDateString() === new Date().toDateString() ? 'text-primary font-bold' : 'text-slate-400'}`}>
-                <div className="text-xs uppercase">{d.toLocaleDateString(undefined, { weekday: 'short' })}</div>
+                <div className="text-xs uppercase">{d.toLocaleDateString('en-US', { weekday: 'short' })}</div>
                 <div>{d.getDate()}</div>
               </div>
             ))}
