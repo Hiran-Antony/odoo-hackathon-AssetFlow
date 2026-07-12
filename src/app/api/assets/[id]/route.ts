@@ -18,6 +18,9 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       maintenanceRequests: { include: { user: { select: { id: true, name: true } } }, orderBy: { createdAt: "desc" } },
       auditItems: { include: { auditCycle: { select: { name: true } } }, orderBy: { createdAt: "desc" } },
       bookings: { include: { user: { select: { id: true, name: true } } }, orderBy: { startTime: "desc" }, take: 10 },
+      damageAssessments: { orderBy: { createdAt: "desc" } },
+      maintenanceAlerts: { orderBy: { createdAt: "desc" } },
+      _count: { select: { maintenanceRequests: true } },
     },
   });
   if (!asset) return NextResponse.json({ error: "Asset not found" }, { status: 404 });
@@ -41,6 +44,21 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       label: `Audit "${ai.auditCycle.name}": ${ai.finding ?? "pending"}`,
       icon: ai.finding === "VERIFIED" ? "check" : "alert",
     })),
+    ...asset.damageAssessments.map((d) => ({
+      date: d.createdAt.toISOString(), type: "DAMAGE",
+      label: d.severityScore >= 7 ? `⚠️ Critical damage recorded (Severity ${d.severityScore}/10)` : `Damage assessed — Severity ${d.severityScore}/10 (${d.damageType})`,
+      icon: d.severityScore >= 7 ? "alert" : "camera",
+    })),
+    ...asset.maintenanceAlerts.map((ma) => ({
+      date: ma.createdAt.toISOString(), type: "ALERT_RAISED",
+      label: `Maintenance alert raised — ${ma.alertType} (${ma.priority})`,
+      icon: "wrench",
+    })),
+    ...asset.maintenanceAlerts.filter(ma => ma.dismissedAt).map((ma) => ({
+      date: ma.dismissedAt!.toISOString(), type: "ALERT_DISMISSED",
+      label: `Alert dismissed`,
+      icon: "check",
+    })),
   ].sort((a, b) => a.date.localeCompare(b.date));
 
   // Predictive alerts
@@ -61,8 +79,17 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     alerts.push(`Return overdue by ${days} day${days === 1 ? "" : "s"} (held by ${activeAlloc.user.name}).`);
   }
 
+  const latestSeverity = asset.damageAssessments[0]?.severityScore ?? 0;
+
   return NextResponse.json({
-    asset,
+    asset: {
+      ...asset,
+      repairCount: asset._count.maintenanceRequests,
+      latestSeverity,
+      damageAssessments: undefined,
+      maintenanceAlerts: undefined,
+      _count: undefined,
+    },
     timeline,
     alerts,
     currentHolder: activeAlloc ? { ...activeAlloc.user, since: activeAlloc.createdAt, expectedReturn: activeAlloc.expectedReturn } : null,

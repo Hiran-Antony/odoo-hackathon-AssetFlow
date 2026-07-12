@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Sparkles, Package, User, Wrench, Check, AlertTriangle, X, Camera, Upload } from "lucide-react";
 import { api, fmtDate, useUser } from "@/lib/client";
+import { calculateHealthScore, getHealthLabel, getHealthColorClass } from "@/utils/healthScore";
 import { StatusPill, Modal, Spinner, EmptyState, useToast, Toast } from "@/components/ui";
 import { ASSET_STATUSES } from "@/lib/constants";
 
@@ -11,13 +12,13 @@ type Asset = {
   location: string | null; serialNumber: string | null; isBookable: boolean;
   category: { id: string; name: string }; department: { id: string; name: string } | null;
   currentHolder: { id: string; name: string } | null; expectedReturn: string | null;
-  acquisitionCost: number | null;
+  acquisitionCost: number | null; repairCount: number; latestSeverity: number;
 };
 type Category = { id: string; name: string };
 type Department = { id: string; name: string };
 type TwinEvent = { date: string; type: string; label: string; icon: string };
 type Twin = {
-  asset: Asset & { acquisitionDate: string | null };
+  asset: Asset & { acquisitionDate: string | null; createdAt: string };
   timeline: TwinEvent[];
   alerts: string[];
   currentHolder: { id: string; name: string; since: string; expectedReturn: string | null } | null;
@@ -34,7 +35,7 @@ type DamageAssessment = {
 };
 
 const ICONS: Record<string, typeof Package> = {
-  package: Package, user: User, wrench: Wrench, check: Check, alert: AlertTriangle,
+  package: Package, user: User, wrench: Wrench, check: Check, alert: AlertTriangle, camera: Camera,
 };
 
 // ─── Image Compression Utility ──────────────────────────────────────────
@@ -284,21 +285,28 @@ export default function AssetsPage() {
             <table className="w-full">
               <thead>
                 <tr>
-                  <th className="th">Tag</th><th className="th">Name</th><th className="th">Status</th>
+                  <th className="th">Tag</th><th className="th">Name</th><th className="th">Health</th><th className="th">Status</th>
                   <th className="th">Category</th><th className="th">Holder</th><th className="th">Location</th>
                 </tr>
               </thead>
               <tbody>
-                {assets.map((a) => (
+                {assets.map((a) => {
+                  const { score } = calculateHealthScore(a, a.repairCount, a.latestSeverity);
+                  return (
                   <tr key={a.id} className="cursor-pointer hover:bg-white/5" onClick={() => openTwin(a.id)}>
                     <td className="td font-mono text-xs text-primary">{a.tag}</td>
                     <td className="td font-medium">{a.name}</td>
+                    <td className="td">
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold border ${getHealthColorClass(score)}`}>
+                        {score} - {getHealthLabel(score)}
+                      </span>
+                    </td>
                     <td className="td"><StatusPill status={a.status} /></td>
                     <td className="td text-slate-400">{a.category.name}</td>
                     <td className="td text-slate-400">{a.currentHolder?.name ?? "—"}</td>
                     <td className="td text-slate-400">{a.location ?? "—"}</td>
                   </tr>
-                ))}
+                )})}
               </tbody>
             </table>
           )}
@@ -315,6 +323,19 @@ export default function AssetsPage() {
                   <div>
                     <p className="font-mono text-xs text-primary">{twin.asset.tag}</p>
                     <h3 className="text-lg font-bold">{twin.asset.name}</h3>
+                    {(() => {
+                      const { score, agePenalty, repairPenalty, damagePenalty } = calculateHealthScore(twin.asset, twin.asset.repairCount, twin.asset.latestSeverity);
+                      return (
+                        <div className="mt-2">
+                           <span className={`inline-block rounded-full px-2.5 py-1 text-xs font-bold border ${getHealthColorClass(score)}`}>
+                             Health: {score} ({getHealthLabel(score)})
+                           </span>
+                           <p className="mt-1 text-[10px] text-slate-500">
+                             Age penalty: -{agePenalty} | Repairs: -{repairPenalty} | Damage: -{damagePenalty}
+                           </p>
+                        </div>
+                      );
+                    })()}
                   </div>
                   <button onClick={() => setTwin(null)} className="text-slate-500 hover:text-white"><X size={16} /></button>
                 </div>

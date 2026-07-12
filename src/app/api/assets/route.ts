@@ -39,17 +39,26 @@ export async function GET(req: NextRequest) {
         include: { user: { select: { id: true, name: true } } },
         take: 1,
       },
+      damageAssessments: { select: { severityScore: true }, orderBy: { createdAt: "desc" }, take: 1 },
+      _count: { select: { maintenanceRequests: true } },
     },
     orderBy: { tag: "asc" },
   });
 
   return NextResponse.json({
-    assets: assets.map((a) => ({
-      ...a,
-      currentHolder: a.allocations[0]?.user ?? null,
-      expectedReturn: a.allocations[0]?.expectedReturn ?? null,
-      allocations: undefined,
-    })),
+    assets: assets.map((a) => {
+      const latestSeverity = a.damageAssessments[0]?.severityScore ?? 0;
+      return {
+        ...a,
+        repairCount: a._count.maintenanceRequests,
+        latestSeverity,
+        currentHolder: a.allocations[0]?.user ?? null,
+        expectedReturn: a.allocations[0]?.expectedReturn ?? null,
+        allocations: undefined,
+        damageAssessments: undefined,
+        _count: undefined,
+      };
+    }),
   });
 }
 
