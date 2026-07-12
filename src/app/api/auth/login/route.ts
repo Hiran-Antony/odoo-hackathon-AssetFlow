@@ -28,6 +28,7 @@ export async function POST(req: NextRequest) {
     email: user.email,
     role: user.role as Role,
     departmentId: user.departmentId,
+    organizationId: user.organizationId,
   };
   const res = NextResponse.json({ user: session });
   res.cookies.set("assetflow_token", signToken(session), {

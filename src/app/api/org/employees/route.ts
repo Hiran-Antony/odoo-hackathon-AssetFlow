@@ -9,6 +9,7 @@ export async function GET(req: NextRequest) {
   const includeTrust = req.nextUrl.searchParams.get("trust") === "true";
 
   const employees = await prisma.user.findMany({
+    where: { organizationId: user.organizationId },
     select: {
       id: true, name: true, email: true, role: true, status: true,
       department: { select: { id: true, name: true } },

@@ -8,10 +8,11 @@ export async function GET() {
   const user = requireUser();
   if (isErrorResponse(user)) return user;
   const departments = await prisma.department.findMany({
+    where: { organizationId: user.organizationId },
     include: { _count: { select: { employees: true, assets: true } }, parent: true },
     orderBy: { createdAt: "asc" },
   });
-  const users = await prisma.user.findMany({ select: { id: true, name: true } });
+  const users = await prisma.user.findMany({ where: { organizationId: user.organizationId }, select: { id: true, name: true } });
   const byId = Object.fromEntries(users.map((u) => [u.id, u.name]));
   return NextResponse.json({
     departments: departments.map((d) => ({ ...d, headName: d.headId ? byId[d.headId] : null })),
@@ -30,7 +31,7 @@ export async function POST(req: NextRequest) {
   const parsed = createSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Invalid department data" }, { status: 400 });
   const dept = await prisma.department.create({
-    data: { name: parsed.data.name, headId: parsed.data.headId ?? null, parentId: parsed.data.parentId ?? null },
+    data: { organizationId: user.organizationId, name: parsed.data.name, headId: parsed.data.headId ?? null, parentId: parsed.data.parentId ?? null },
   });
   await logActivity(user.id, `Created department "${dept.name}"`);
   return NextResponse.json({ department: dept }, { status: 201 });

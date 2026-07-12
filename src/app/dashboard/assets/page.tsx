@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Sparkles, Package, User, Wrench, Check, AlertTriangle, X, QrCode, Camera, Upload } from "lucide-react";
+import { Sparkles, Package, User, Wrench, Check, AlertTriangle, X, QrCode, Camera, Upload, Link2, ShieldCheck } from "lucide-react";
 import { api, fmtDate, useUser } from "@/lib/client";
 import { StatusPill, Modal, Spinner, EmptyState, useToast, Toast } from "@/components/ui";
 import { ASSET_STATUSES } from "@/lib/constants";
@@ -102,6 +102,7 @@ export default function AssetsPage() {
     technician_notes: string; deprecation_risk: boolean;
   } | null>(null);
   const [assessHistory, setAssessHistory] = useState<DamageAssessment[]>([]);
+  const [ledgerInfo, setLedgerInfo] = useState<{ count: number; valid: boolean } | null>(null);
 
   const load = useCallback(() => {
     const params = new URLSearchParams();
@@ -134,7 +135,12 @@ export default function AssetsPage() {
     setAiSearching(true);
     setAiInfo("Thinking…");
     try {
-      const r = await api<{ assets: Asset[]; filters: Record<string, any>; source: string }>("/api/ai/search", {
+      type AiFilters = {
+        statuses?: string[]; categories?: string[]; departments?: string[];
+        keyword?: string; holderName?: string; minCost?: number; maxCost?: number;
+        condition?: string; bookableOnly?: boolean; insight?: string;
+      };
+      const r = await api<{ assets: Asset[]; filters: AiFilters; source: string }>("/api/ai/search", {
         method: "POST",
         body: JSON.stringify({ query: searchQuery }),
       });
@@ -173,12 +179,17 @@ export default function AssetsPage() {
     setTwin(null);
     setAssessResult(null);
     setAssessHistory([]);
+    setLedgerInfo(null);
     const r = await api<Twin>(`/api/assets/${id}`);
     if (r.ok) {
       setTwin(r.data);
       // Load assessment history
       api<{ assessments: DamageAssessment[] }>(`/api/ai/damage-assess?assetId=${id}`).then((h) => {
         if (h.ok) setAssessHistory(h.data.assessments);
+      });
+      // Load Trust Ledger entries for this asset
+      api<{ entries: unknown[]; verify: { valid: boolean } }>(`/api/ledger?assetId=${id}`).then((l) => {
+        if (l.ok) setLedgerInfo({ count: l.data.entries.length, valid: l.data.verify.valid });
       });
     }
     setTwinLoading(false);
@@ -323,7 +334,21 @@ export default function AssetsPage() {
                   </div>
                   <button onClick={() => setTwin(null)} className="text-slate-500 hover:text-white"><X size={16} /></button>
                 </div>
-                <StatusPill status={twin.asset.status} />
+                <div className="flex items-center gap-2">
+                  <StatusPill status={twin.asset.status} />
+                  {ledgerInfo && ledgerInfo.count > 0 && (
+                    <a
+                      href="/dashboard/ledger"
+                      className={`flex items-center gap-1 rounded px-2 py-0.5 text-xs font-semibold ${
+                        ledgerInfo.valid ? "bg-success/15 text-success" : "bg-danger/15 text-danger"
+                      }`}
+                      title="View Trust Ledger"
+                    >
+                      {ledgerInfo.valid ? <ShieldCheck size={12} /> : <Link2 size={12} />}
+                      {ledgerInfo.count} chained event{ledgerInfo.count === 1 ? "" : "s"} · {ledgerInfo.valid ? "Verified" : "Broken"}
+                    </a>
+                  )}
+                </div>
 
                 {twin.alerts.length > 0 && (
                   <div className="mt-4 space-y-2">

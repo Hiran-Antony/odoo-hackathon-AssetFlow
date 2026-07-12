@@ -14,6 +14,9 @@ async function main() {
   // wipe (order matters for FKs)
   await prisma.notification.deleteMany();
   await prisma.activityLog.deleteMany();
+  await prisma.ledgerEntry.deleteMany();
+  await prisma.offboardingItem.deleteMany();
+  await prisma.offboardingCase.deleteMany();
   await prisma.auditItem.deleteMany();
   await prisma.auditCycle.deleteMany();
   await prisma.maintenanceRequest.deleteMany();
@@ -26,40 +29,44 @@ async function main() {
   await prisma.assetCategory.deleteMany();
   await prisma.user.deleteMany();
   await prisma.department.deleteMany();
+  await prisma.organization.deleteMany();
 
   const hash = (p: string) => bcrypt.hashSync(p, 10);
 
-  const eng = await prisma.department.create({ data: { name: "Engineering" } });
-  const hr = await prisma.department.create({ data: { name: "HR" } });
-  const ops = await prisma.department.create({ data: { name: "Operations" } });
+  const org = await prisma.organization.create({ data: { name: "AssetFlow Demo Co.", slug: "assetflow-demo" } });
+  const orgId = org.id;
+
+  const eng = await prisma.department.create({ data: { organizationId: orgId, name: "Engineering" } });
+  const hr = await prisma.department.create({ data: { organizationId: orgId, name: "HR" } });
+  const ops = await prisma.department.create({ data: { organizationId: orgId, name: "Operations" } });
 
   const admin = await prisma.user.create({
-    data: { name: "Admin User", email: "admin@assetflow.com", password: hash("admin123"), role: "ADMIN" },
+    data: { organizationId: orgId, name: "Admin User", email: "admin@assetflow.com", password: hash("admin123"), role: "ADMIN" },
   });
   const manager = await prisma.user.create({
-    data: { name: "Raj Kumar", email: "manager@assetflow.com", password: hash("manager123"), role: "ASSET_MANAGER", departmentId: ops.id },
+    data: { organizationId: orgId, name: "Raj Kumar", email: "manager@assetflow.com", password: hash("manager123"), role: "ASSET_MANAGER", departmentId: ops.id },
   });
   const head = await prisma.user.create({
-    data: { name: "Meera Nair", email: "head@assetflow.com", password: hash("head123"), role: "DEPARTMENT_HEAD", departmentId: eng.id },
+    data: { organizationId: orgId, name: "Meera Nair", email: "head@assetflow.com", password: hash("head123"), role: "DEPARTMENT_HEAD", departmentId: eng.id },
   });
   const priya = await prisma.user.create({
-    data: { name: "Priya Sharma", email: "employee1@assetflow.com", password: hash("emp123"), role: "EMPLOYEE", departmentId: eng.id },
+    data: { organizationId: orgId, name: "Priya Sharma", email: "employee1@assetflow.com", password: hash("emp123"), role: "EMPLOYEE", departmentId: eng.id },
   });
   const kumar = await prisma.user.create({
-    data: { name: "Kumar Velan", email: "employee2@assetflow.com", password: hash("emp123"), role: "EMPLOYEE", departmentId: ops.id },
+    data: { organizationId: orgId, name: "Kumar Velan", email: "employee2@assetflow.com", password: hash("emp123"), role: "EMPLOYEE", departmentId: ops.id },
   });
   const anita = await prisma.user.create({
-    data: { name: "Anita Rao", email: "employee3@assetflow.com", password: hash("emp123"), role: "EMPLOYEE", departmentId: hr.id },
+    data: { organizationId: orgId, name: "Anita Rao", email: "employee3@assetflow.com", password: hash("emp123"), role: "EMPLOYEE", departmentId: hr.id },
   });
 
   await prisma.department.update({ where: { id: eng.id }, data: { headId: head.id } });
 
   const electronics = await prisma.assetCategory.create({
-    data: { name: "Electronics", fields: JSON.stringify({ warrantyMonths: "number" }) },
+    data: { organizationId: orgId, name: "Electronics", fields: JSON.stringify({ warrantyMonths: "number" }) },
   });
-  const furniture = await prisma.assetCategory.create({ data: { name: "Furniture" } });
-  const vehicles = await prisma.assetCategory.create({ data: { name: "Vehicles" } });
-  const equipment = await prisma.assetCategory.create({ data: { name: "Equipment" } });
+  const furniture = await prisma.assetCategory.create({ data: { organizationId: orgId, name: "Furniture" } });
+  const vehicles = await prisma.assetCategory.create({ data: { organizationId: orgId, name: "Vehicles" } });
+  const equipment = await prisma.assetCategory.create({ data: { organizationId: orgId, name: "Equipment" } });
 
   type Seed = {
     name: string;
@@ -95,6 +102,7 @@ async function main() {
     const s = assetSeeds[i];
     const a = await prisma.asset.create({
       data: {
+        organizationId: orgId,
         tag: `AF-${String(i + 1).padStart(4, "0")}`,
         name: s.name,
         categoryId: s.categoryId,
@@ -165,6 +173,36 @@ async function main() {
   await prisma.booking.create({
     data: { assetId: innova.id, userId: head.id, startTime: at(daysFromNow(2), 8), endTime: at(daysFromNow(2), 18), status: "UPCOMING" },
   });
+
+  // PREDICTIVE ANALYTICS demo — Room B2 booked on the same weekday for 5 of the last 8 weeks
+  // (recurring pattern → High-risk Conflict Forecast); Room A1 booked less regularly (Medium risk).
+  const targetDow = new Date(daysAgo(7)).getDay();
+  const alignToWeekday = (d: Date) => { const x = new Date(d); const diff = (targetDow - x.getDay() + 7) % 7; x.setDate(x.getDate() + diff); return x; };
+  for (const weeksBack of [1, 2, 3, 5, 7]) {
+    const day = alignToWeekday(daysAgo(weeksBack * 7));
+    await prisma.booking.create({
+      data: { assetId: roomB2.id, userId: anita.id, startTime: at(day, 14), endTime: at(day, 15), status: "COMPLETED" },
+    });
+  }
+  for (const weeksBack of [2, 5, 6]) {
+    const day = alignToWeekday(daysAgo(weeksBack * 7 + 1));
+    await prisma.booking.create({
+      data: { assetId: assets[8].id, userId: manager.id, startTime: at(day, 11), endTime: at(day, 12), status: "COMPLETED" },
+    });
+  }
+
+  // DEMAND TREND demo — Electronics allocations spiking in the last 30 days vs the prior 30,
+  // with only 1 AVAILABLE unit left → shortage risk flagged.
+  for (let i = 0; i < 5; i++) {
+    await prisma.allocation.create({
+      data: { assetId: macbook.id, userId: [priya, kumar, anita][i % 3].id, status: "RETURNED", createdAt: daysAgo(3 + i * 4), returnedAt: daysAgo(2 + i * 4), conditionOut: "Good", conditionIn: "Good" },
+    });
+  }
+  for (let i = 0; i < 2; i++) {
+    await prisma.allocation.create({
+      data: { assetId: dell.id, userId: [kumar, anita][i].id, status: "RETURNED", createdAt: daysAgo(35 + i * 10), returnedAt: daysAgo(34 + i * 10), conditionOut: "Good", conditionIn: "Good" },
+    });
+  }
 
   // NEGOTIATION ENGINE demo — iPhone 15 held by Meera (Dept Head): active PENDING request (near escalation)
   // + a second request auto-queued behind it.

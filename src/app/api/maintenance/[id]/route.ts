@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireUser, isErrorResponse } from "@/lib/auth";
 import { logActivity, notify } from "@/lib/services";
+import { appendLedgerEntry } from "@/lib/ledger";
 
 const schema = z.object({
   action: z.enum(["approve", "reject", "assign", "start", "resolve"]),
@@ -60,5 +61,10 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   };
   await logActivity(user.id, `Maintenance ${verbs[action]} for ${request.asset.tag}`, request.assetId);
   await notify(request.userId, `Maintenance ${verbs[action]}`, `Your request for ${request.asset.tag} was ${verbs[action]}.`, "MAINTENANCE");
+  if (action === "approve") {
+    await appendLedgerEntry("MAINTENANCE_APPROVED", user.id, { assetTag: request.asset.tag, issue: request.issue }, request.assetId);
+  } else if (action === "resolve") {
+    await appendLedgerEntry("MAINTENANCE_RESOLVED", user.id, { assetTag: request.asset.tag }, request.assetId);
+  }
   return NextResponse.json({ ok: true, status: t.to });
 }

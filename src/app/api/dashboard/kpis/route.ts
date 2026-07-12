@@ -8,7 +8,9 @@ export async function GET() {
   if (isErrorResponse(user)) return user;
 
   const assetWhere =
-    user.role === "DEPARTMENT_HEAD" && user.departmentId ? { departmentId: user.departmentId } : {};
+    user.role === "DEPARTMENT_HEAD" && user.departmentId
+      ? { organizationId: user.organizationId, departmentId: user.departmentId }
+      : { organizationId: user.organizationId };
 
   if (user.role === "EMPLOYEE") {
     const [myAllocations, myBookings, myMaintenance, myOverdue] = await Promise.all([
@@ -33,9 +35,9 @@ export async function GET() {
       prisma.asset.count({ where: { ...assetWhere, status: "AVAILABLE" } }),
       prisma.asset.count({ where: { ...assetWhere, status: "ALLOCATED" } }),
       prisma.asset.count({ where: { ...assetWhere, status: "UNDER_MAINTENANCE" } }),
-      prisma.allocation.count({ where: { status: "ACTIVE", expectedReturn: { lt: new Date() } } }),
-      prisma.transferRequest.count({ where: { status: "PENDING" } }),
-      prisma.maintenanceRequest.count({ where: { status: "PENDING" } }),
+      prisma.allocation.count({ where: { status: "ACTIVE", expectedReturn: { lt: new Date() }, asset: { organizationId: user.organizationId } } }),
+      prisma.transferRequest.count({ where: { status: "PENDING", asset: { organizationId: user.organizationId } } }),
+      prisma.maintenanceRequest.count({ where: { status: "PENDING", asset: { organizationId: user.organizationId } } }),
       prisma.asset.count({ where: { ...assetWhere, status: "LOST" } }),
     ]);
 

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireUser, isErrorResponse } from "@/lib/auth";
 import { logActivity, notify } from "@/lib/services";
+import { appendLedgerEntry } from "@/lib/ledger";
 
 export async function GET(req: NextRequest) {
   const user = requireUser();
@@ -79,5 +80,6 @@ export async function POST(req: NextRequest) {
 
   await logActivity(user.id, `Allocated ${asset.tag} (${asset.name}) to ${target.name}`, asset.id);
   await notify(target.id, "Asset allocated to you", `${asset.tag} — ${asset.name} is now in your custody.`, "ASSET");
+  await appendLedgerEntry("ALLOCATED", user.id, { assetTag: asset.tag, holderId: target.id, holderName: target.name, expectedReturn }, asset.id);
   return NextResponse.json({ allocation }, { status: 201 });
 }

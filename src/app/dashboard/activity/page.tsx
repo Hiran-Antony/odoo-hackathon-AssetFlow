@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Bell, ScrollText, Package, Wrench, CalendarClock, AlertTriangle, ArrowLeftRight, Download, Search, Filter } from "lucide-react";
+import { Bell, ScrollText, Package, Wrench, CalendarClock, AlertTriangle, ArrowLeftRight, Download, Search } from "lucide-react";
 import { api, fmtDateTime, useUser } from "@/lib/client";
 import { Spinner, EmptyState } from "@/components/ui";
 

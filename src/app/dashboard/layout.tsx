@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   LayoutDashboard, Boxes, ArrowLeftRight, CalendarClock, Wrench,
-  ClipboardCheck, BarChart3, Bell, Building2, LogOut, Menu, X, Sun, Moon, Store,
+  ClipboardCheck, BarChart3, Bell, Building2, LogOut, Menu, X, Sun, Moon, Store, Link2, UserMinus,
 } from "lucide-react";
 import { api, useUser } from "@/lib/client";
 import { RoleBadge } from "@/components/ui";
@@ -19,8 +19,10 @@ const NAV = [
   { href: "/dashboard/marketplace", label: "Marketplace", icon: Store },
   { href: "/dashboard/maintenance", label: "Maintenance", icon: Wrench },
   { href: "/dashboard/audits", label: "Audits", icon: ClipboardCheck },
+  { href: "/dashboard/offboarding", label: "Offboarding", icon: UserMinus },
   { href: "/dashboard/reports", label: "Reports", icon: BarChart3 },
   { href: "/dashboard/activity", label: "Activity & Alerts", icon: Bell },
+  { href: "/dashboard/ledger", label: "Trust Ledger", icon: Link2 },
   { href: "/dashboard/admin", label: "Organization", icon: Building2, roles: ["ADMIN"] },
 ];
 

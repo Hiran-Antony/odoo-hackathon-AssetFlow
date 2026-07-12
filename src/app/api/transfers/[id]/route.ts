@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireUser, isErrorResponse } from "@/lib/auth";
 import { logActivity, notify, promoteNextQueuedTransfer } from "@/lib/services";
+import { appendLedgerEntry } from "@/lib/ledger";
 
 const APPROVER_ROLES = ["ADMIN", "ASSET_MANAGER", "DEPARTMENT_HEAD"];
 
@@ -93,6 +94,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   await notify(transfer.toUserId, "Transfer approved", `${transfer.asset.tag} (${transfer.asset.name}) is now in your custody.`, "TRANSFER");
   await notify(transfer.fromUserId, "Asset transferred", `${transfer.asset.tag} has been transferred to ${byId[transfer.toUserId]}.`, "TRANSFER");
   await logActivity(user.id, `Approved transfer of ${transfer.asset.tag}: ${byId[transfer.fromUserId]} → ${byId[transfer.toUserId]}`, transfer.assetId);
-  
+  await appendLedgerEntry("TRANSFERRED", user.id, { assetTag: transfer.asset.tag, fromUserId: transfer.fromUserId, fromUserName: byId[transfer.fromUserId], toUserId: transfer.toUserId, toUserName: byId[transfer.toUserId], viaCounterOffer: action === "ACCEPT_COUNTER" }, transfer.assetId);
+
   return NextResponse.json({ ok: true, status: "APPROVED" });
 }

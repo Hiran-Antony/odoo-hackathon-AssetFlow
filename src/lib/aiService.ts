@@ -92,7 +92,7 @@ async function callGeminiWithFallback(
 
 /** Safely parse JSON from AI response, handling markdown fences and preamble. */
 function safeParseJSON(raw: string): unknown | null {
-  let cleaned = raw
+  const cleaned = raw
     .replace(/^```json\s*/i, "")
     .replace(/^```\s*/i, "")
     .replace(/```\s*$/i, "")

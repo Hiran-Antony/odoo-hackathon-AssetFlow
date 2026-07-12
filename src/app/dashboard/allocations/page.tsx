@@ -138,14 +138,6 @@ export default function AllocationsPage() {
     else show(r.data.error ?? "Failed", "error");
   }
 
-  const transferStatusColor: Record<string, string> = {
-    PENDING: "RESERVED",
-    QUEUED: "ALLOCATED",
-    APPROVED: "AVAILABLE",
-    REJECTED: "LOST",
-    COUNTER_OFFERED: "UNDER_MAINTENANCE",
-  };
-
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Allocation &amp; Transfer</h1>

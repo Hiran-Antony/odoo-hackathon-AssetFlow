@@ -20,9 +20,9 @@ export async function notify(userId: string, title: string, message: string, typ
   await prisma.notification.create({ data: { userId, title, message, type } });
 }
 
-/** Next asset tag in AF-0001 sequence. */
-export async function nextAssetTag(): Promise<string> {
-  const last = await prisma.asset.findFirst({ orderBy: { tag: "desc" }, select: { tag: true } });
+/** Next asset tag in AF-0001 sequence, scoped to one organization. */
+export async function nextAssetTag(organizationId: string): Promise<string> {
+  const last = await prisma.asset.findFirst({ where: { organizationId }, orderBy: { tag: "desc" }, select: { tag: true } });
   const n = last ? parseInt(last.tag.replace("AF-", ""), 10) + 1 : 1;
   return `AF-${String(n).padStart(4, "0")}`;
 }

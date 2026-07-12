@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireUser, isErrorResponse } from "@/lib/auth";
 import { AUDIT_FINDINGS } from "@/lib/constants";
+import { appendLedgerEntry } from "@/lib/ledger";
 
 const schema = z.object({ finding: z.enum(AUDIT_FINDINGS), notes: z.string().optional() });
 
@@ -23,9 +24,11 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const item = await prisma.auditItem.update({
     where: { id: params.itemId },
     data: { finding: parsed.data.finding, notes: parsed.data.notes },
+    include: { asset: { select: { tag: true } } },
   });
   if (cycle.status === "OPEN") {
     await prisma.auditCycle.update({ where: { id: cycle.id }, data: { status: "IN_PROGRESS" } });
   }
+  await appendLedgerEntry("AUDIT_FINDING", user.id, { assetTag: item.asset.tag, cycleName: cycle.name, finding: parsed.data.finding }, item.assetId);
   return NextResponse.json({ item });
 }

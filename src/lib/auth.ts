@@ -11,6 +11,7 @@ export type SessionUser = {
   email: string;
   role: Role;
   departmentId: string | null;
+  organizationId: string;
 };
 
 export function signToken(payload: SessionUser) {

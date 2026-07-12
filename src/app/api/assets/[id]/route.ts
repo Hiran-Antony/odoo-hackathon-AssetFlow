@@ -9,8 +9,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   const user = requireUser();
   if (isErrorResponse(user)) return user;
 
-  const asset = await prisma.asset.findUnique({
-    where: { id: params.id },
+  const asset = await prisma.asset.findFirst({
+    where: { id: params.id, organizationId: user.organizationId },
     include: {
       category: true,
       department: true,
@@ -83,6 +83,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (isErrorResponse(user)) return user;
   const parsed = patchSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Invalid data" }, { status: 400 });
+  const existing = await prisma.asset.findFirst({ where: { id: params.id, organizationId: user.organizationId } });
+  if (!existing) return NextResponse.json({ error: "Asset not found" }, { status: 404 });
   const asset = await prisma.asset.update({ where: { id: params.id }, data: parsed.data });
   if (parsed.data.status) await logActivity(user.id, `Set ${asset.tag} status to ${parsed.data.status}`, asset.id);
   return NextResponse.json({ asset });

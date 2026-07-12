@@ -10,7 +10,7 @@ export async function GET(req: NextRequest) {
   if (isErrorResponse(user)) return user;
   const sp = req.nextUrl.searchParams;
 
-  const where: Record<string, unknown> = {};
+  const where: Record<string, unknown> = { organizationId: user.organizationId };
   const status = sp.get("status");
   const categoryId = sp.get("categoryId");
   const departmentId = sp.get("departmentId");
@@ -75,7 +75,8 @@ export async function POST(req: NextRequest) {
 
   const asset = await prisma.asset.create({
     data: {
-      tag: await nextAssetTag(),
+      organizationId: user.organizationId,
+      tag: await nextAssetTag(user.organizationId),
       name: d.name,
       categoryId: d.categoryId,
       serialNumber: d.serialNumber,

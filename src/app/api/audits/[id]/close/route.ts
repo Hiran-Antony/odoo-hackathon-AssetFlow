@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireUser, isErrorResponse } from "@/lib/auth";
 import { logActivity } from "@/lib/services";
 import { summarizeAudit } from "@/lib/aiService";
+import { appendLedgerEntry } from "@/lib/ledger";
 
 // Close cycle: MISSING → LOST, DAMAGED → discrepancyCount++, AI summary generated.
 export async function POST(_req: Request, { params }: { params: { id: string } }) {
@@ -31,6 +32,12 @@ export async function POST(_req: Request, { params }: { params: { id: string } }
     }
   }
   await prisma.$transaction(ops);
+
+  for (const item of cycle.items) {
+    if (item.finding === "MISSING") {
+      await appendLedgerEntry("AUDIT_LOST", user.id, { assetTag: item.asset.tag, cycleName: cycle.name }, item.assetId);
+    }
+  }
 
   const refreshed = await prisma.auditItem.findMany({
     where: { auditCycleId: cycle.id },

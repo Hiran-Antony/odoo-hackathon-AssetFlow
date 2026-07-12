@@ -35,7 +35,7 @@ export default function ForgotPasswordPage() {
       {done ? (
         <div className="space-y-4 text-center">
           <div className="rounded-lg border border-success/30 bg-success/10 p-4 text-sm text-success">
-            If an account exists for <b>{email}</b>, we've generated a reset link. Check the server console (this is a hackathon demo)!
+            If an account exists for <b>{email}</b>, we&apos;ve generated a reset link. Check the server console (this is a hackathon demo)!
           </div>
           <Link href="/login" className="btn-primary w-full justify-center">
             Return to Login

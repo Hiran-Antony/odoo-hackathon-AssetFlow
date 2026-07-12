@@ -11,8 +11,23 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// Multi-tenancy root. Each organization is a fully isolated customer/company.
+// See docs/multi-tenancy.md for which models are scoped and which still need it.
+model Organization {
+  id         String          @id @default(cuid())
+  name       String
+  slug       String          @unique
+  users      User[]
+  departments Department[]
+  categories AssetCategory[]
+  assets     Asset[]
+  createdAt  DateTime        @default(now())
+}
+
 model User {
   id                  String               @id @default(cuid())
+  organizationId      String
+  organization        Organization         @relation(fields: [organizationId], references: [id])
   name                String
   email               String               @unique
   password            String
@@ -27,34 +42,47 @@ model User {
   maintenanceRequests MaintenanceRequest[]
   activityLogs        ActivityLog[]
   notifications       Notification[]
+  ledgerEntries       LedgerEntry[]
+  offboardingCases    OffboardingCase[]    @relation("OffboardingSubject")
+  offboardingInitiated OffboardingCase[]   @relation("OffboardingInitiator")
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt
 }
 
 model Department {
-  id        String       @id @default(cuid())
-  name      String
-  headId    String?
-  parentId  String?
-  parent    Department?  @relation("DeptHierarchy", fields: [parentId], references: [id])
-  children  Department[] @relation("DeptHierarchy")
-  status    String       @default("ACTIVE")
-  employees User[]
-  assets    Asset[]
-  createdAt DateTime     @default(now())
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  name           String
+  headId         String?
+  parentId       String?
+  parent         Department?  @relation("DeptHierarchy", fields: [parentId], references: [id])
+  children       Department[] @relation("DeptHierarchy")
+  status         String       @default("ACTIVE")
+  employees      User[]
+  assets         Asset[]
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId])
 }
 
 model AssetCategory {
-  id        String   @id @default(cuid())
-  name      String
-  fields    String? // JSON string of custom field definitions
-  assets    Asset[]
-  createdAt DateTime @default(now())
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  name           String
+  fields         String? // JSON string of custom field definitions
+  assets         Asset[]
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId])
 }
 
 model Asset {
   id                  String               @id @default(cuid())
-  tag                 String               @unique // AF-0001 style
+  organizationId      String
+  organization        Organization         @relation(fields: [organizationId], references: [id])
+  tag                 String               // AF-0001 style, unique per organization (see @@unique below)
   name                String
   categoryId          String
   category            AssetCategory        @relation(fields: [categoryId], references: [id])
@@ -78,12 +106,16 @@ model Asset {
   marketplaceListings MarketplaceListing[]
   damageAssessments   DamageAssessment[]
   maintenanceAlerts   MaintenanceAlert[]
+  ledgerEntries       LedgerEntry[]
+  offboardingItems    OffboardingItem[]
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt
 
+  @@unique([organizationId, tag])
   @@index([status])
   @@index([categoryId])
   @@index([departmentId])
+  @@index([organizationId])
 }
 
 model Allocation {
@@ -254,4 +286,55 @@ model MaintenanceAlert {
   createdAt      DateTime  @default(now())
 
   @@index([assetId])
+}
+
+// Tamper-evident hash chain over every custody-changing event (allocations,
+// transfers, marketplace claims, audit findings, maintenance state changes).
+// Each entry's hash covers its own data + the previous entry's hash, so any
+// edit to a past entry — or to the DB directly, bypassing the app — breaks
+// the chain from that point forward. See src/lib/ledger.ts.
+model LedgerEntry {
+  id          String   @id @default(cuid())
+  seq         Int      @unique
+  eventType   String   // ALLOCATED | RETURNED | TRANSFERRED | MARKETPLACE_CLAIMED | AUDIT_FINDING | AUDIT_LOST | MAINTENANCE_APPROVED | MAINTENANCE_RESOLVED
+  assetId     String?
+  asset       Asset?   @relation(fields: [assetId], references: [id])
+  actorUserId String
+  actor       User     @relation(fields: [actorUserId], references: [id])
+  payload     String   // JSON string of event details
+  prevHash    String
+  hash        String
+  createdAt   DateTime @default(now())
+
+  @@index([assetId])
+}
+
+// Offboarding Asset Recovery — when an employee is leaving, auto-finds every
+// asset they currently hold and turns it into a tracked recall checklist that
+// escalates as the last working day approaches. No mainstream EAM tool ties
+// custody recovery to an HR lifecycle event like this.
+model OffboardingCase {
+  id               String            @id @default(cuid())
+  userId           String
+  user             User              @relation("OffboardingSubject", fields: [userId], references: [id])
+  initiatedByUserId String
+  initiatedBy      User              @relation("OffboardingInitiator", fields: [initiatedByUserId], references: [id])
+  lastWorkingDay   DateTime
+  status           String            @default("ACTIVE") // ACTIVE | COMPLETED | CANCELLED
+  items            OffboardingItem[]
+  createdAt        DateTime          @default(now())
+  completedAt      DateTime?
+}
+
+model OffboardingItem {
+  id         String          @id @default(cuid())
+  caseId     String
+  case       OffboardingCase @relation(fields: [caseId], references: [id])
+  assetId    String
+  asset      Asset           @relation(fields: [assetId], references: [id])
+  status     String          @default("PENDING") // PENDING | RETURNED
+  createdAt  DateTime        @default(now())
+  resolvedAt DateTime?
+
+  @@index([caseId])
 }

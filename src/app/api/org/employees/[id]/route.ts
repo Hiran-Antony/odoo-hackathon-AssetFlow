@@ -18,6 +18,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const parsed = patchSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Invalid data" }, { status: 400 });
 
+  const existing = await prisma.user.findFirst({ where: { id: params.id, organizationId: user.organizationId } });
+  if (!existing) return NextResponse.json({ error: "Employee not found" }, { status: 404 });
+
   const target = await prisma.user.update({ where: { id: params.id }, data: parsed.data });
 
   if (parsed.data.role) {

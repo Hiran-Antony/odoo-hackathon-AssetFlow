@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireUser, isErrorResponse } from "@/lib/auth";
 import { logActivity, notify } from "@/lib/services";
+import { appendLedgerEntry } from "@/lib/ledger";
 
 const schema = z.object({ action: z.enum(["claim", "cancel"]) });
 
@@ -44,5 +45,6 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
   await logActivity(user.id, `Claimed ${listing.asset.tag} (${listing.asset.name}) from the marketplace for their department`, listing.assetId);
   await notify(listing.listedByUserId, "Marketplace listing claimed", `${listing.asset.tag} (${listing.asset.name}) was claimed by ${user.name}.`, "MARKETPLACE");
+  await appendLedgerEntry("MARKETPLACE_CLAIMED", user.id, { assetTag: listing.asset.tag, fromDepartmentId: listing.fromDepartmentId, toDepartmentId: user.departmentId, claimedBy: user.name }, listing.assetId);
   return NextResponse.json({ ok: true, status: "CLAIMED" });
 }

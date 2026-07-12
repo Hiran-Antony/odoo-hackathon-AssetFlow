@@ -8,7 +8,7 @@ export async function GET() {
   // refresh role from DB so promotions take effect without re-login
   const user = await prisma.user.findUnique({
     where: { id: session.id },
-    select: { id: true, name: true, email: true, role: true, departmentId: true },
+    select: { id: true, name: true, email: true, role: true, departmentId: true, organizationId: true },
   });
   return NextResponse.json({ user });
 }

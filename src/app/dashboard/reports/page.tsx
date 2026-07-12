@@ -10,7 +10,7 @@ import remarkGfm from "remark-gfm";
 import { api } from "@/lib/client";
 import { Spinner, EmptyState } from "@/components/ui";
 import { STATUS_COLORS } from "@/lib/constants";
-import { Sparkles, Download, FileText } from "lucide-react";
+import { Sparkles, Download, FileText, TrendingUp, CalendarClock } from "lucide-react";
 
 type Report = {
   statusDonut: { name: string; value: number }[];
@@ -20,6 +20,16 @@ type Report = {
   retirementCandidates: { id: string; tag: string; name: string; discrepancyCount: number; status: string }[];
   totals: { assets: number; value: number };
 };
+
+type ConflictForecastItem = {
+  assetId: string; tag: string; name: string; location: string | null;
+  riskLevel: "High" | "Medium"; reason: string; predictedDate: string;
+};
+type DemandTrendItem = {
+  categoryId: string; categoryName: string; allocationsLast30: number; allocationsPrev30: number;
+  growthRate: number; availableCount: number; totalCount: number; shortageRisk: boolean;
+};
+type Forecast = { conflictForecast: ConflictForecastItem[]; demandTrend: DemandTrendItem[] };
 
 type AuditReport = {
   title: string;
@@ -48,6 +58,7 @@ function exportCSV(data: { name: string; value: number }[], filename: string, he
 
 export default function ReportsPage() {
   const [data, setData] = useState<Report | null>(null);
+  const [forecast, setForecast] = useState<Forecast | null>(null);
   const reportRef = useRef<HTMLDivElement>(null);
   const [auditReport, setAuditReport] = useState<AuditReport | null>(null);
   const [auditLoading, setAuditLoading] = useState(false);
@@ -56,6 +67,7 @@ export default function ReportsPage() {
 
   useEffect(() => {
     api<Report>("/api/reports").then((r) => r.ok && setData(r.data));
+    api<Forecast>("/api/reports/forecast").then((r) => r.ok && setForecast(r.data));
   }, []);
 
   async function generateReport() {
@@ -102,6 +114,77 @@ export default function ReportsPage() {
           {data.totals.assets} assets · ₹{data.totals.value.toLocaleString()} total value
         </p>
       </div>
+
+      {/* PREDICTIVE ANALYTICS — heuristic forecasts from historical patterns, no AI call */}
+      {forecast && (forecast.conflictForecast.length > 0 || forecast.demandTrend.some((d) => d.shortageRisk)) && (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <div className="card">
+            <h2 className="mb-3 flex items-center gap-2 font-semibold">
+              <CalendarClock size={16} className="text-primary" /> Conflict Forecast
+            </h2>
+            {forecast.conflictForecast.length === 0 ? (
+              <EmptyState text="No recurring booking patterns detected yet." />
+            ) : (
+              <ul className="space-y-2">
+                {forecast.conflictForecast.slice(0, 6).map((f) => (
+                  <li
+                    key={f.assetId}
+                    className="rounded-lg border px-3 py-2 text-sm"
+                    style={{
+                      borderColor: f.riskLevel === "High" ? "#EF444455" : "#F59E0B55",
+                      backgroundColor: f.riskLevel === "High" ? "#EF444412" : "#F59E0B12",
+                    }}
+                  >
+                    <div className="flex items-center justify-between">
+                      <p className="font-medium">
+                        <span className="font-mono text-xs text-primary">{f.tag}</span> {f.name}
+                      </p>
+                      <span
+                        className="rounded px-1.5 py-0.5 text-[10px] font-bold"
+                        style={{ color: f.riskLevel === "High" ? "#EF4444" : "#F59E0B" }}
+                      >
+                        {f.riskLevel.toUpperCase()} RISK
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-400">{f.reason}</p>
+                    <p className="text-xs text-slate-500">
+                      Predicted contested date: {new Date(f.predictedDate).toLocaleDateString(undefined, { day: "numeric", month: "short" })}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="card">
+            <h2 className="mb-3 flex items-center gap-2 font-semibold">
+              <TrendingUp size={16} className="text-primary" /> Demand Trend by Category
+            </h2>
+            <ul className="space-y-2">
+              {forecast.demandTrend.filter((d) => d.allocationsLast30 > 0 || d.allocationsPrev30 > 0).map((d) => (
+                <li
+                  key={d.categoryId}
+                  className={`flex items-center justify-between rounded-lg border px-3 py-2 text-sm ${
+                    d.shortageRisk ? "border-danger/40 bg-danger/10" : "border-line bg-bg"
+                  }`}
+                >
+                  <div>
+                    <p className="font-medium">{d.categoryName}</p>
+                    <p className="text-xs text-slate-400">
+                      {d.allocationsLast30} allocations (last 30d) vs {d.allocationsPrev30} (prior 30d) ·{" "}
+                      {d.availableCount}/{d.totalCount} available
+                    </p>
+                  </div>
+                  <span className={`text-xs font-bold ${d.shortageRisk ? "text-danger" : d.growthRate > 0 ? "text-success" : "text-slate-500"}`}>
+                    {d.growthRate >= 0 ? "+" : ""}{Math.round(d.growthRate * 100)}%
+                    {d.shortageRisk && " ⚠ shortage risk"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="card">

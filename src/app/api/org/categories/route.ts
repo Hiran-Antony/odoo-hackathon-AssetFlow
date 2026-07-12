@@ -8,6 +8,7 @@ export async function GET() {
   const user = requireUser();
   if (isErrorResponse(user)) return user;
   const categories = await prisma.assetCategory.findMany({
+    where: { organizationId: user.organizationId },
     include: { _count: { select: { assets: true } } },
     orderBy: { createdAt: "asc" },
   });
@@ -22,7 +23,7 @@ export async function POST(req: NextRequest) {
   const parsed = createSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Invalid category data" }, { status: 400 });
   const category = await prisma.assetCategory.create({
-    data: { name: parsed.data.name, fields: parsed.data.fields ? JSON.stringify(parsed.data.fields) : null },
+    data: { organizationId: user.organizationId, name: parsed.data.name, fields: parsed.data.fields ? JSON.stringify(parsed.data.fields) : null },
   });
   await logActivity(user.id, `Created asset category "${category.name}"`);
   return NextResponse.json({ category }, { status: 201 });

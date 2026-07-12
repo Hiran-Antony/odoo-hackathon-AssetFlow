@@ -33,17 +33,19 @@ const handler = NextAuth({
   callbacks: {
     async jwt({ token, user }) {
       if (user) {
-        token.id = user.id;
-        token.role = (user as any).role;
-        token.departmentId = (user as any).departmentId;
+        const u = user as { id: string; role: string; departmentId: string | null };
+        token.id = u.id;
+        token.role = u.role;
+        token.departmentId = u.departmentId;
       }
       return token;
     },
     async session({ session, token }) {
       if (session.user) {
-        (session.user as any).id = token.id;
-        (session.user as any).role = token.role;
-        (session.user as any).departmentId = token.departmentId;
+        const u = session.user as typeof session.user & { id?: string; role?: string; departmentId?: string | null };
+        u.id = token.id as string;
+        u.role = token.role as string;
+        u.departmentId = token.departmentId as string | null;
       }
       return session;
     },
