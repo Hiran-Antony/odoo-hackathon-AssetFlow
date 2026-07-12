@@ -4,9 +4,11 @@ import bcrypt from "bcryptjs";
 const prisma = new PrismaClient();
 
 const day = 24 * 60 * 60 * 1000;
+const minute = 60 * 1000;
 const now = new Date();
 const daysAgo = (n: number) => new Date(now.getTime() - n * day);
 const daysFromNow = (n: number) => new Date(now.getTime() + n * day);
+const minutesAgo = (n: number) => new Date(now.getTime() - n * minute);
 
 async function main() {
   // wipe (order matters for FKs)
@@ -16,6 +18,8 @@ async function main() {
   await prisma.auditCycle.deleteMany();
   await prisma.maintenanceRequest.deleteMany();
   await prisma.booking.deleteMany();
+  await prisma.bookingBundle.deleteMany();
+  await prisma.marketplaceListing.deleteMany();
   await prisma.transferRequest.deleteMany();
   await prisma.allocation.deleteMany();
   await prisma.asset.deleteMany();
@@ -71,7 +75,7 @@ async function main() {
   const assetSeeds: Seed[] = [
     { name: 'MacBook Pro 16"', categoryId: electronics.id, status: "ALLOCATED", location: "Engineering Floor", departmentId: eng.id, cost: 250000, serial: "MBP-2024-001" },
     { name: "Dell Latitude 5440", categoryId: electronics.id, status: "ALLOCATED", location: "Ops Desk 4", departmentId: ops.id, cost: 85000, serial: "DL-5440-114" },
-    { name: "ThinkPad X1 Carbon", categoryId: electronics.id, status: "AVAILABLE", location: "IT Storeroom", cost: 145000, serial: "TP-X1-778" },
+    { name: "ThinkPad X1 Carbon", categoryId: electronics.id, status: "AVAILABLE", location: "IT Storeroom", departmentId: hr.id, cost: 145000, serial: "TP-X1-778" },
     { name: 'LG UltraFine 27" Monitor', categoryId: electronics.id, status: "AVAILABLE", location: "IT Storeroom", cost: 42000 },
     { name: "iPhone 15 (Test Device)", categoryId: electronics.id, status: "ALLOCATED", location: "QA Lab", departmentId: eng.id, cost: 80000 },
     { name: "Canon EOS R6 Camera", categoryId: electronics.id, status: "UNDER_MAINTENANCE", location: "Media Room", condition: "Needs Repair", cost: 210000 },
@@ -130,6 +134,26 @@ async function main() {
     data: { assetId: macbook.id, userId: kumar.id, status: "RETURNED", createdAt: daysAgo(120), returnedAt: daysAgo(60), conditionOut: "Good", conditionIn: "Good" },
   });
 
+  // CUSTODY TRUST SCORE demo data — Priya: clean history (Excellent). Kumar: late + degraded (Risky).
+  await prisma.allocation.create({
+    data: { assetId: chair.id, userId: priya.id, status: "RETURNED", createdAt: daysAgo(200), expectedReturn: daysAgo(180), returnedAt: daysAgo(181), conditionOut: "Good", conditionIn: "Good" },
+  });
+  await prisma.allocation.create({
+    data: { assetId: activa.id, userId: priya.id, status: "RETURNED", createdAt: daysAgo(150), expectedReturn: daysAgo(140), returnedAt: daysAgo(141), conditionOut: "Good", conditionIn: "Good" },
+  });
+  await prisma.allocation.create({
+    data: { assetId: innova.id, userId: kumar.id, status: "RETURNED", createdAt: daysAgo(100), expectedReturn: daysAgo(90), returnedAt: daysAgo(80), conditionOut: "Good", conditionIn: "Fair" },
+  });
+  await prisma.allocation.create({
+    data: { assetId: chair.id, userId: kumar.id, status: "RETURNED", createdAt: daysAgo(70), expectedReturn: daysAgo(65), returnedAt: daysAgo(55), conditionOut: "Fair", conditionIn: "Needs Repair" },
+  });
+  await prisma.allocation.create({
+    data: { assetId: macbook.id, userId: anita.id, status: "RETURNED", createdAt: daysAgo(60), expectedReturn: daysAgo(50), returnedAt: daysAgo(51), conditionOut: "Good", conditionIn: "Good" },
+  });
+  await prisma.allocation.create({
+    data: { assetId: dell.id, userId: anita.id, status: "RETURNED", createdAt: daysAgo(30), expectedReturn: daysAgo(25), returnedAt: daysAgo(18), conditionOut: "Good", conditionIn: "Good" },
+  });
+
   // bookings
   const at = (d: Date, h: number) => { const x = new Date(d); x.setHours(h, 0, 0, 0); return x; };
   await prisma.booking.create({
@@ -142,6 +166,52 @@ async function main() {
     data: { assetId: innova.id, userId: head.id, startTime: at(daysFromNow(2), 8), endTime: at(daysFromNow(2), 18), status: "UPCOMING" },
   });
 
+  // NEGOTIATION ENGINE demo — iPhone 15 held by Meera (Dept Head): active PENDING request (near escalation)
+  // + a second request auto-queued behind it.
+  await prisma.transferRequest.create({
+    data: {
+      assetId: iphone.id, fromUserId: head.id, toUserId: priya.id, status: "PENDING",
+      proposedDate: daysFromNow(1), lastActionAt: minutesAgo(4), createdAt: minutesAgo(4),
+    },
+  });
+  await prisma.transferRequest.create({
+    data: {
+      assetId: iphone.id, fromUserId: head.id, toUserId: kumar.id, status: "QUEUED", queuePosition: 1,
+      proposedDate: daysFromNow(3), createdAt: minutesAgo(2),
+    },
+  });
+  // COUNTERED demo — MacBook held by Priya (overdue); Kumar requested, Priya countered with a later date.
+  await prisma.transferRequest.create({
+    data: {
+      assetId: macbook.id, fromUserId: priya.id, toUserId: kumar.id, status: "COUNTERED",
+      proposedDate: daysFromNow(1), counterDate: daysFromNow(4), createdAt: daysAgo(1), lastActionAt: daysAgo(0),
+    },
+  });
+
+  // CROSS-DEPARTMENT MARKETPLACE demo — HR offers its idle ThinkPad to other departments.
+  await prisma.marketplaceListing.create({
+    data: {
+      assetId: assets[2].id, listedByUserId: anita.id, fromDepartmentId: hr.id,
+      note: "Idle since remote-work transition — happy to lend to Engineering or Ops.", status: "OPEN",
+    },
+  });
+  await prisma.asset.update({ where: { id: assets[2].id }, data: { status: "RESERVED" } });
+
+  // BUNDLE BOOKING demo — Room A1 + Projector reserved together for a client demo.
+  const roomA1 = assets[8];
+  const projector = assets[6];
+  await prisma.bookingBundle.create({
+    data: {
+      name: "Client Demo Setup", userId: manager.id,
+      bookings: {
+        create: [
+          { assetId: roomA1.id, userId: manager.id, startTime: at(daysFromNow(3), 14), endTime: at(daysFromNow(3), 16), status: "UPCOMING" },
+          { assetId: projector.id, userId: manager.id, startTime: at(daysFromNow(3), 14), endTime: at(daysFromNow(3), 16), status: "UPCOMING" },
+        ],
+      },
+    },
+  });
+
   // maintenance
   await prisma.maintenanceRequest.create({
     data: {
@@ -151,7 +221,10 @@ async function main() {
     },
   });
   await prisma.maintenanceRequest.create({
-    data: { assetId: macbook.id, userId: priya.id, issue: "Battery drains from 100% to 20% in under 2 hours.", priority: "MEDIUM", status: "PENDING", createdAt: daysAgo(1) },
+    data: {
+      assetId: macbook.id, userId: priya.id, issue: "Battery drains from 100% to 20% in under 2 hours.",
+      priority: "MEDIUM", status: "PENDING", createdAt: minutesAgo(4), lastActionAt: minutesAgo(4),
+    },
   });
   await prisma.maintenanceRequest.create({
     data: { assetId: dell.id, userId: kumar.id, issue: "Two dead pixels on screen.", priority: "LOW", status: "REJECTED", createdAt: daysAgo(20) },

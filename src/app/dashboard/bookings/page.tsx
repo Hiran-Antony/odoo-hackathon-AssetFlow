@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { CalendarClock, XCircle } from "lucide-react";
+import { CalendarClock, XCircle, Layers } from "lucide-react";
 import { api, fmtDateTime, useUser } from "@/lib/client";
 import { StatusPill, EmptyState, Toast, useToast } from "@/components/ui";
 import { BookingCalendar } from "@/components/BookingCalendar";
@@ -15,6 +15,7 @@ type ConflictInfo = {
   conflicts: { bookedBy: string; startTime: string; endTime: string }[];
   nextAvailable: { start: string; end: string };
 };
+type BundleConflictItem = { assetTag?: string; assetName?: string; error?: string; conflicts?: { bookedBy: string; startTime: string; endTime: string }[]; nextAvailable?: { start: string; end: string } };
 
 const toLocalInput = (d: Date) => {
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -24,6 +25,7 @@ const toLocalInput = (d: Date) => {
 export default function BookingsPage() {
   const { user } = useUser();
   const { toast, show } = useToast();
+  const [mode, setMode] = useState<"single" | "bundle">("single");
   const [assets, setAssets] = useState<Asset[]>([]);
   const [assetId, setAssetId] = useState("");
   const [bookings, setBookings] = useState<Booking[]>([]);
@@ -32,6 +34,11 @@ export default function BookingsPage() {
   const [conflict, setConflict] = useState<ConflictInfo | null>(null);
   const [liveConflict, setLiveConflict] = useState<ConflictInfo | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // bundle mode state
+  const [bundleName, setBundleName] = useState("");
+  const [selectedAssets, setSelectedAssets] = useState<Set<string>>(new Set());
+  const [bundleConflicts, setBundleConflicts] = useState<Record<string, BundleConflictItem> | null>(null);
 
   useEffect(() => {
     api<{ assets: Asset[] }>("/api/assets?bookable=true").then((r) => r.ok && setAssets(r.data.assets));
@@ -92,6 +99,38 @@ export default function BookingsPage() {
     setConflict(null);
   }
 
+  function toggleAsset(id: string) {
+    const next = new Set(selectedAssets);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    setSelectedAssets(next);
+  }
+
+  async function bookBundle(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setBundleConflicts(null);
+    const items = Array.from(selectedAssets).map((id) => ({
+      assetId: id,
+      startTime: new Date(start).toISOString(),
+      endTime: new Date(end).toISOString(),
+    }));
+    const r = await api<{ error?: string; conflicts?: Record<string, BundleConflictItem> }>("/api/bookings/bundle", {
+      method: "POST",
+      body: JSON.stringify({ name: bundleName, items }),
+    });
+    setBusy(false);
+    if (r.ok) {
+      show(`Bundle "${bundleName}" booked — ${items.length} resources reserved together`);
+      setSelectedAssets(new Set()); setBundleName(""); setBundleConflicts(null);
+      loadBookings();
+    } else if (r.status === 409 && r.data.conflicts) {
+      setBundleConflicts(r.data.conflicts);
+      show("Bundle not booked — one or more resources conflict", "error");
+    } else {
+      show(r.data.error ?? "Bundle booking failed", "error");
+    }
+  }
+
   async function cancel(id: string) {
     const r = await api<{ error?: string }>(`/api/bookings/${id}/cancel`, { method: "POST" });
     if (r.ok) { show("Booking cancelled"); loadBookings(); }
@@ -102,59 +141,123 @@ export default function BookingsPage() {
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Resource Booking</h1>
 
-      <div className="grid gap-6 lg:grid-cols-5">
-        <div className="card lg:col-span-2">
-          <h2 className="mb-3 font-semibold">New booking</h2>
-          <form onSubmit={book} className="space-y-3">
-            <div>
-              <label className="label">Bookable resource</label>
-              <select className="input" value={assetId} onChange={(e) => { setAssetId(e.target.value); setConflict(null); }} required>
-                <option value="">Select resource…</option>
-                {assets.map((a) => (
-                  <option key={a.id} value={a.id}>{a.tag} — {a.name}{a.location ? ` (${a.location})` : ""}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="label">Start</label>
-              <input className="input" type="datetime-local" value={start} onChange={(e) => { setStart(e.target.value); setConflict(null); }} required />
-            </div>
-            <div>
-              <label className="label">End</label>
-              <input className="input" type="datetime-local" value={end} onChange={(e) => { setEnd(e.target.value); setConflict(null); }} required />
-            </div>
+      <div className="flex gap-2">
+        <button className={mode === "single" ? "btn-primary" : "btn-ghost"} onClick={() => setMode("single")}>Single resource</button>
+        <button className={mode === "bundle" ? "btn-primary" : "btn-ghost"} onClick={() => setMode("bundle")}>
+          <Layers size={14} /> Bundle booking
+        </button>
+      </div>
 
-            {conflict && (
-              <div className="fade-up rounded-lg border border-danger/40 bg-danger/10 p-4 text-sm">
-                <p className="mb-2 flex items-center gap-2 font-semibold text-danger">
-                  <XCircle size={16} /> SLOT UNAVAILABLE
-                </p>
-                {conflict.conflicts.map((c, i) => (
-                  <p key={i} className="text-slate-300">
-                    Booked {fmtDateTime(c.startTime)} – {fmtDateTime(c.endTime)} by <span className="font-medium">{c.bookedBy}</span>
+      <div className="grid gap-6 lg:grid-cols-5">
+        {mode === "single" ? (
+          <div className="card lg:col-span-2">
+            <h2 className="mb-3 font-semibold">New booking</h2>
+            <form onSubmit={book} className="space-y-3">
+              <div>
+                <label className="label">Bookable resource</label>
+                <select className="input" value={assetId} onChange={(e) => { setAssetId(e.target.value); setConflict(null); }} required>
+                  <option value="">Select resource…</option>
+                  {assets.map((a) => (
+                    <option key={a.id} value={a.id}>{a.tag} — {a.name}{a.location ? ` (${a.location})` : ""}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="label">Start</label>
+                <input className="input" type="datetime-local" value={start} onChange={(e) => { setStart(e.target.value); setConflict(null); }} required />
+              </div>
+              <div>
+                <label className="label">End</label>
+                <input className="input" type="datetime-local" value={end} onChange={(e) => { setEnd(e.target.value); setConflict(null); }} required />
+              </div>
+
+              {conflict && (
+                <div className="fade-up rounded-lg border border-danger/40 bg-danger/10 p-4 text-sm">
+                  <p className="mb-2 flex items-center gap-2 font-semibold text-danger">
+                    <XCircle size={16} /> SLOT UNAVAILABLE
                   </p>
-                ))}
-                <div className="mt-3 rounded-lg border border-success/40 bg-success/10 p-3">
-                  <p className="font-medium text-success">
-                    ✅ Next available: {fmtDateTime(conflict.nextAvailable.start)}
-                  </p>
-                  <button type="button" className="btn-success mt-2 text-xs" onClick={acceptSuggestion}>
-                    Book {fmtDateTime(conflict.nextAvailable.start)} – {fmtDateTime(conflict.nextAvailable.end)} instead
-                  </button>
+                  {conflict.conflicts.map((c, i) => (
+                    <p key={i} className="text-slate-300">
+                      Booked {fmtDateTime(c.startTime)} – {fmtDateTime(c.endTime)} by <span className="font-medium">{c.bookedBy}</span>
+                    </p>
+                  ))}
+                  <div className="mt-3 rounded-lg border border-success/40 bg-success/10 p-3">
+                    <p className="font-medium text-success">
+                      ✅ Next available: {fmtDateTime(conflict.nextAvailable.start)}
+                    </p>
+                    <button type="button" className="btn-success mt-2 text-xs" onClick={acceptSuggestion}>
+                      Book {fmtDateTime(conflict.nextAvailable.start)} – {fmtDateTime(conflict.nextAvailable.end)} instead
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {liveConflict && !conflict && (
+                <div className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs text-warning">
+                  ⚠ Slot conflict detected — {liveConflict.conflicts.length} existing booking(s) overlap this time.
+                </div>
+              )}
+
+              <button className="btn-primary w-full justify-center" disabled={busy}>
+                {busy ? "Checking…" : "Book"}
+              </button>
+            </form>
+          </div>
+        ) : (
+          <div className="card lg:col-span-2">
+            <h2 className="mb-1 font-semibold">Bundle booking</h2>
+            <p className="mb-3 text-xs text-slate-400">Reserve multiple resources together for one event — all-or-nothing.</p>
+            <form onSubmit={bookBundle} className="space-y-3">
+              <div>
+                <label className="label">Bundle name</label>
+                <input className="input" value={bundleName} onChange={(e) => setBundleName(e.target.value)} placeholder="e.g. Client Demo Setup" required />
+              </div>
+              <div>
+                <label className="label">Resources ({selectedAssets.size} selected, need 2+)</label>
+                <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-line bg-bg p-2">
+                  {assets.map((a) => (
+                    <label key={a.id} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-sm hover:bg-white/5">
+                      <input type="checkbox" checked={selectedAssets.has(a.id)} onChange={() => toggleAsset(a.id)} />
+                      <span className="font-mono text-xs text-primary">{a.tag}</span> {a.name}
+                    </label>
+                  ))}
                 </div>
               </div>
-            )}
-
-            {liveConflict && !conflict && (
-              <div className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs text-warning">
-                ⚠ Slot conflict detected — {liveConflict.conflicts.length} existing booking(s) overlap this time.
+              <div>
+                <label className="label">Start</label>
+                <input className="input" type="datetime-local" value={start} onChange={(e) => { setStart(e.target.value); setBundleConflicts(null); }} required />
               </div>
-            )}
-            <button className="btn-primary w-full justify-center" disabled={busy}>
-              {busy ? "Checking…" : "Book"}
-            </button>
-          </form>
-        </div>
+              <div>
+                <label className="label">End</label>
+                <input className="input" type="datetime-local" value={end} onChange={(e) => { setEnd(e.target.value); setBundleConflicts(null); }} required />
+              </div>
+
+              {bundleConflicts && (
+                <div className="fade-up space-y-2 rounded-lg border border-danger/40 bg-danger/10 p-3 text-sm">
+                  <p className="flex items-center gap-2 font-semibold text-danger">
+                    <XCircle size={16} /> BUNDLE UNAVAILABLE — nothing was booked
+                  </p>
+                  {Object.entries(bundleConflicts).map(([id, c]) => (
+                    <div key={id} className="border-t border-danger/20 pt-2 first:border-0 first:pt-0">
+                      <p className="font-medium text-slate-200">{c.assetTag ?? id}{c.assetName ? ` — ${c.assetName}` : ""}</p>
+                      {c.error && <p className="text-xs text-slate-400">{c.error}</p>}
+                      {c.conflicts?.map((cc, i) => (
+                        <p key={i} className="text-xs text-slate-400">Booked by {cc.bookedBy}, {fmtDateTime(cc.startTime)} – {fmtDateTime(cc.endTime)}</p>
+                      ))}
+                      {c.nextAvailable && (
+                        <p className="text-xs text-success">Next free: {fmtDateTime(c.nextAvailable.start)}</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <button className="btn-primary w-full justify-center" disabled={busy || selectedAssets.size < 2}>
+                {busy ? "Checking…" : selectedAssets.size < 2 ? "Select at least 2 resources" : `Book bundle (${selectedAssets.size} resources)`}
+              </button>
+            </form>
+          </div>
+        )}
 
         <div className="card lg:col-span-3">
           <h2 className="mb-3 flex items-center gap-2 font-semibold">

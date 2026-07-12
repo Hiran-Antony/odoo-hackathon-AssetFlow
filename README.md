@@ -8,7 +8,12 @@
 ## ✨ Key Differentiators
 
 - **Predictive Conflict Engine** — selecting an already-held asset shows the holder, custody dates, and overdue status *before submit*, with a one-click "Request Transfer" resolution path.
-- **Transfer negotiation flow** — Requested → Approved/Rejected, with automatic re-allocation and notifications to both parties.
+- **Negotiation Engine (counter-offer + auto-queue)** — transfer requests aren't binary. The holder can counter with a different handover date, the requester can accept/reject the counter, and a second request on the same asset auto-queues and is promoted the moment the active one resolves.
+- **Custody Trust Score** — a 0–100 per-employee score computed from on-time return rate, condition degradation on handover, and current overdue items — visible in the Employee Directory.
+- **Return Risk Prediction** — the allocation form surfaces a target employee's late-return history live, before the manager commits to the allocation.
+- **Approval Escalation Chains** — a pending transfer or maintenance request that sits untouched auto-escalates to the Dept. Head, then Admin, with a live countdown and a notification fired on each escalation.
+- **Cross-Department Asset Marketplace** — a department can list an idle AVAILABLE asset for any other department to claim, moving both custody and department ownership atomically.
+- **Bundle Booking** — reserve multiple resources (room + projector + vehicle) together as one atomic, all-or-nothing booking.
 - **Smart booking rebound** — overlap rejection includes who holds the conflicting slot *and* a bookable next-available suggestion.
 - **Digital Twin sidebar** — every asset has a combined lifecycle timeline (registration, allocations, returns, maintenance, audits) plus predictive alerts (maintenance overdue, retirement recommended).
 - **AI maintenance triage** — issue text + optional damage photo → severity/category/summary auto-filled (Gemini vision / Groq text, with a deterministic offline fallback so the demo never breaks).

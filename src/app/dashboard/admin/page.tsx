@@ -12,10 +12,14 @@ type Department = {
   _count: { employees: number; assets: number };
 };
 type Category = { id: string; name: string; _count: { assets: number } };
+type TrustScore = { band: string; score: number; lateReturns: number; totalAllocations: number };
 type Employee = {
   id: string; name: string; email: string; role: string; status: string;
   department: { id: string; name: string } | null;
+  trustScore?: TrustScore | null;
 };
+
+const TRUST_COLOR: Record<string, string> = { Excellent: "#10B981", Good: "#6366F1", Fair: "#F59E0B", Risky: "#EF4444" };
 
 export default function AdminPage() {
   const { user, loading } = useUser();
@@ -34,7 +38,7 @@ export default function AdminPage() {
   const load = useCallback(() => {
     api<{ departments: Department[] }>("/api/org/departments").then((r) => r.ok && setDepartments(r.data.departments));
     api<{ categories: Category[] }>("/api/org/categories").then((r) => r.ok && setCategories(r.data.categories));
-    api<{ employees: Employee[] }>("/api/org/employees").then((r) => r.ok && setEmployees(r.data.employees));
+    api<{ employees: Employee[] }>("/api/org/employees?trust=true").then((r) => r.ok && setEmployees(r.data.employees));
   }, []);
   useEffect(() => { load(); }, [load]);
 
@@ -125,7 +129,7 @@ export default function AdminPage() {
               <table className="w-full">
                 <thead><tr>
                   <th className="th">Name</th><th className="th">Email</th><th className="th">Department</th>
-                  <th className="th">Role</th><th className="th">Status</th><th className="th" />
+                  <th className="th">Role</th><th className="th">Custody Trust</th><th className="th">Status</th><th className="th" />
                 </tr></thead>
                 <tbody>
                   {employees
@@ -140,6 +144,19 @@ export default function AdminPage() {
                       <td className="td text-slate-400">{e.email}</td>
                       <td className="td text-slate-400">{e.department?.name ?? "—"}</td>
                       <td className="td"><RoleBadge role={e.role} /></td>
+                      <td className="td">
+                        {e.trustScore ? (
+                          <span
+                            className="rounded px-2 py-0.5 text-xs font-bold"
+                            style={{ backgroundColor: `${TRUST_COLOR[e.trustScore.band]}22`, color: TRUST_COLOR[e.trustScore.band] }}
+                            title={`${e.trustScore.lateReturns} late of ${e.trustScore.totalAllocations} allocations`}
+                          >
+                            {e.trustScore.band} · {e.trustScore.score}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-slate-500">No history</span>
+                        )}
+                      </td>
                       <td className="td">
                         <span className={`text-xs font-bold ${e.status === "ACTIVE" ? "text-success" : "text-slate-500"}`}>{e.status}</span>
                       </td>

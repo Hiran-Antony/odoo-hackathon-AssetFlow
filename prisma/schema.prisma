@@ -20,6 +20,8 @@ model User {
   departmentId        String?
   department          Department?          @relation(fields: [departmentId], references: [id])
   status              String               @default("ACTIVE") // ACTIVE | INACTIVE
+  resetToken          String?              @unique
+  resetTokenExpiry    DateTime?
   allocations         Allocation[]
   bookings            Booking[]
   maintenanceRequests MaintenanceRequest[]
@@ -73,6 +75,7 @@ model Asset {
   auditItems          AuditItem[]
   activityLogs        ActivityLog[]
   transferRequests    TransferRequest[]
+  marketplaceListings MarketplaceListing[]
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt
 
@@ -103,27 +106,40 @@ model TransferRequest {
   asset             Asset     @relation(fields: [assetId], references: [id])
   fromUserId        String
   toUserId          String
-  status            String    @default("PENDING") // PENDING | QUEUED | APPROVED | REJECTED | COUNTER_OFFERED
-  queuePosition     Int?
-  counterOfferDate  DateTime?
+  status            String    @default("PENDING") // PENDING | COUNTERED | QUEUED | APPROVED | REJECTED
+  proposedDate      DateTime? // date the requester wants the asset by
+  counterDate       DateTime? // date the holder counter-proposes instead
+  queuePosition     Int?      // set when another request is already active for this asset
   approvedBy        String?
-  notes             String?
+  notes             String?   // optional notes for counter-offers or general
+  escalationLevel   Int       @default(0) // 0=normal, 1=escalated to DeptHead, 2=escalated to Admin
+  lastActionAt      DateTime  @default(now())
   createdAt         DateTime  @default(now())
   resolvedAt        DateTime?
 }
 
 model Booking {
-  id        String   @id @default(cuid())
+  id        String        @id @default(cuid())
   assetId   String
-  asset     Asset    @relation(fields: [assetId], references: [id])
+  asset     Asset         @relation(fields: [assetId], references: [id])
   userId    String
-  user      User     @relation(fields: [userId], references: [id])
+  user      User          @relation(fields: [userId], references: [id])
   startTime DateTime
   endTime   DateTime
-  status    String   @default("UPCOMING") // UPCOMING | ONGOING | COMPLETED | CANCELLED
-  createdAt DateTime @default(now())
+  status    String        @default("UPCOMING") // UPCOMING | ONGOING | COMPLETED | CANCELLED
+  bundleId  String?
+  bundle    BookingBundle? @relation(fields: [bundleId], references: [id])
+  createdAt DateTime      @default(now())
 
   @@index([assetId, status])
+}
+
+model BookingBundle {
+  id        String    @id @default(cuid())
+  name      String
+  userId    String
+  createdAt DateTime  @default(now())
+  bookings  Booking[]
 }
 
 model MaintenanceRequest {
@@ -138,10 +154,12 @@ model MaintenanceRequest {
   aiSeverity   String?
   aiCategory   String?
   aiSummary    String?
-  status       String    @default("PENDING") // PENDING | APPROVED | REJECTED | IN_PROGRESS | RESOLVED
-  technicianId String?
-  resolvedAt   DateTime?
-  createdAt    DateTime  @default(now())
+  status          String    @default("PENDING") // PENDING | APPROVED | REJECTED | IN_PROGRESS | RESOLVED
+  technicianId    String?
+  escalationLevel Int       @default(0)
+  lastActionAt    DateTime  @default(now())
+  resolvedAt      DateTime?
+  createdAt       DateTime  @default(now())
 }
 
 model AuditCycle {
@@ -188,4 +206,18 @@ model Notification {
   read      Boolean  @default(false)
   type      String
   createdAt DateTime @default(now())
+}
+
+model MarketplaceListing {
+  id               String    @id @default(cuid())
+  assetId          String
+  asset            Asset     @relation(fields: [assetId], references: [id])
+  listedByUserId   String
+  fromDepartmentId String?
+  note             String?
+  status           String    @default("OPEN") // OPEN | CLAIMED | CANCELLED
+  claimedByUserId  String?
+  toDepartmentId   String?
+  createdAt        DateTime  @default(now())
+  resolvedAt       DateTime?
 }

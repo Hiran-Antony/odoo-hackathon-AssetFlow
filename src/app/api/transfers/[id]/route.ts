@@ -1,62 +1,74 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { z } from 'zod';
-import { prisma } from '@/lib/prisma';
-import { requireUser, isErrorResponse } from '@/lib/auth';
-import { logActivity, notify } from '@/lib/services';
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { requireUser, isErrorResponse } from "@/lib/auth";
+import { logActivity, notify, promoteNextQueuedTransfer } from "@/lib/services";
+
+const APPROVER_ROLES = ["ADMIN", "ASSET_MANAGER", "DEPARTMENT_HEAD"];
 
 const schema = z.object({
-  action: z.enum(['APPROVED', 'REJECTED', 'COUNTER_OFFER']),
-  counterOfferDate: z.string().optional(),
+  action: z.enum(["APPROVE", "REJECT", "COUNTER", "ACCEPT_COUNTER", "REJECT_COUNTER"]),
+  counterDate: z.string().optional(),
   notes: z.string().optional(),
 });
 
+// Negotiation Engine: PENDING → (APPROVE|REJECT) or COUNTER → (ACCEPT_COUNTER|REJECT_COUNTER).
+// Resolving the active request promotes the next QUEUED one automatically.
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
-  const user = requireUser(['ADMIN', 'ASSET_MANAGER', 'DEPARTMENT_HEAD']);
+  const user = requireUser();
   if (isErrorResponse(user)) return user;
   const parsed = schema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: 'action must be APPROVED, REJECTED, or COUNTER_OFFER' }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: "Invalid action" }, { status: 400 });
+  const { action, counterDate, notes } = parsed.data;
 
   const transfer = await prisma.transferRequest.findUnique({
     where: { id: params.id },
     include: { asset: true },
   });
-  if (!transfer) return NextResponse.json({ error: 'Transfer not found' }, { status: 404 });
-  if (!['PENDING', 'COUNTER_OFFERED'].includes(transfer.status)) return NextResponse.json({ error: 'Transfer already resolved' }, { status: 400 });
+  if (!transfer) return NextResponse.json({ error: "Transfer not found" }, { status: 404 });
 
-  if (parsed.data.action === 'COUNTER_OFFER') {
-    if (!parsed.data.counterOfferDate) return NextResponse.json({ error: 'counterOfferDate required for counter-offer' }, { status: 400 });
-    await prisma.transferRequest.update({
-      where: { id: transfer.id },
-      data: { status: 'COUNTER_OFFERED', counterOfferDate: new Date(parsed.data.counterOfferDate), notes: parsed.data.notes ?? null },
-    });
-    await notify(transfer.toUserId, 'Counter-offer received', `Your transfer request for ${transfer.asset.tag} has a counter-offer: suggested return date is ${new Date(parsed.data.counterOfferDate).toLocaleDateString()}.`, 'TRANSFER');
-    await logActivity(user.id, `Counter-offered transfer of ${transfer.asset.tag} — suggested ${parsed.data.counterOfferDate}`, transfer.assetId);
-    return NextResponse.json({ ok: true, status: 'COUNTER_OFFERED' });
-  }
+  const isHolder = user.id === transfer.fromUserId;
+  const isRequester = user.id === transfer.toUserId;
+  const isApprover = APPROVER_ROLES.includes(user.role);
 
-  if (parsed.data.action === 'REJECTED') {
-    await prisma.transferRequest.update({
-      where: { id: transfer.id },
-      data: { status: 'REJECTED', approvedBy: user.id, resolvedAt: new Date() },
-    });
-    // Promote next in queue if any
-    const nextQueued = await prisma.transferRequest.findFirst({
-      where: { assetId: transfer.assetId, status: 'QUEUED' },
-      orderBy: { queuePosition: 'asc' },
-    });
-    if (nextQueued) {
-      await prisma.transferRequest.update({ where: { id: nextQueued.id }, data: { status: 'PENDING', queuePosition: null } });
-      await notify(nextQueued.toUserId, 'Transfer queue update', `Your request for ${transfer.asset.tag} is now first in queue and pending approval.`, 'TRANSFER');
-    }
-    await notify(transfer.toUserId, 'Transfer rejected', `Your request for ${transfer.asset.tag} was rejected.`, 'TRANSFER');
-    await logActivity(user.id, `Rejected transfer of ${transfer.asset.tag}`, transfer.assetId);
-    return NextResponse.json({ ok: true, status: 'REJECTED' });
-  }
-
-  // APPROVED
-  const activeAlloc = await prisma.allocation.findFirst({
-    where: { assetId: transfer.assetId, status: 'ACTIVE' },
+  const names = await prisma.user.findMany({
+    where: { id: { in: [transfer.fromUserId, transfer.toUserId] } },
+    select: { id: true, name: true },
   });
+  const byId = Object.fromEntries(names.map((n) => [n.id, n.name]));
+
+  if (["APPROVE", "REJECT", "COUNTER"].includes(action)) {
+    if (transfer.status !== "PENDING") return NextResponse.json({ error: "Transfer is not pending" }, { status: 400 });
+    if (!isHolder && !isApprover) return NextResponse.json({ error: "Only the asset holder or an approver can act on this request" }, { status: 403 });
+  } else {
+    if (transfer.status !== "COUNTERED") return NextResponse.json({ error: "No active counter-offer" }, { status: 400 });
+    if (!isRequester && !isApprover) return NextResponse.json({ error: "Only the requester or an approver can respond to a counter-offer" }, { status: 403 });
+  }
+
+  if (action === "COUNTER") {
+    if (!counterDate) return NextResponse.json({ error: "counterDate required" }, { status: 400 });
+    await prisma.transferRequest.update({
+      where: { id: transfer.id },
+      data: { status: "COUNTERED", counterDate: new Date(counterDate), notes: notes ?? null, lastActionAt: new Date() },
+    });
+    await notify(transfer.toUserId, "Counter-offer received", `${byId[transfer.fromUserId]} proposed a different handover date for ${transfer.asset.tag}.`, "TRANSFER");
+    await logActivity(user.id, `Countered transfer of ${transfer.asset.tag} with a new date`, transfer.assetId);
+    return NextResponse.json({ ok: true, status: "COUNTERED" });
+  }
+
+  if (action === "REJECT" || action === "REJECT_COUNTER") {
+    await prisma.transferRequest.update({
+      where: { id: transfer.id },
+      data: { status: "REJECTED", approvedBy: user.id, resolvedAt: new Date(), lastActionAt: new Date() },
+    });
+    await notify(transfer.toUserId, "Transfer rejected", `Your request for ${transfer.asset.tag} was rejected.`, "TRANSFER");
+    await logActivity(user.id, `Rejected transfer of ${transfer.asset.tag}`, transfer.assetId);
+    await promoteNextQueuedTransfer(transfer.assetId);
+    return NextResponse.json({ ok: true, status: "REJECTED" });
+  }
+
+  // APPROVE or ACCEPT_COUNTER: re-allocate the asset
+  const activeAlloc = await prisma.allocation.findFirst({ where: { assetId: transfer.assetId, status: "ACTIVE" } });
   await prisma.$transaction([
     ...(activeAlloc
       ? [prisma.allocation.update({ where: { id: activeAlloc.id }, data: { status: 'TRANSFERRED', returnedAt: new Date() } })]
@@ -65,26 +77,22 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     prisma.asset.update({ where: { id: transfer.assetId }, data: { status: 'ALLOCATED' } }),
     prisma.transferRequest.update({
       where: { id: transfer.id },
-      data: { status: 'APPROVED', approvedBy: user.id, resolvedAt: new Date() },
+      data: { status: "APPROVED", approvedBy: user.id, resolvedAt: new Date(), lastActionAt: new Date() },
     }),
   ]);
 
-  // Reject remaining queued requests
+  // Reject remaining queued requests since the asset was transferred to someone else
   const queuedRequests = await prisma.transferRequest.findMany({
-    where: { assetId: transfer.assetId, status: 'QUEUED' },
+    where: { assetId: transfer.assetId, status: "QUEUED" },
   });
   for (const q of queuedRequests) {
-    await prisma.transferRequest.update({ where: { id: q.id }, data: { status: 'REJECTED', resolvedAt: new Date() } });
-    await notify(q.toUserId, 'Transfer request cancelled', `Your queued request for ${transfer.asset.tag} was cancelled — the asset has been transferred to another user.`, 'TRANSFER');
+    await prisma.transferRequest.update({ where: { id: q.id }, data: { status: "REJECTED", resolvedAt: new Date(), lastActionAt: new Date() } });
+    await notify(q.toUserId, "Transfer request cancelled", `Your queued request for ${transfer.asset.tag} was cancelled — the asset has been transferred to another user.`, "TRANSFER");
   }
 
-  const names = await prisma.user.findMany({
-    where: { id: { in: [transfer.fromUserId, transfer.toUserId] } },
-    select: { id: true, name: true },
-  });
-  const byId = Object.fromEntries(names.map((n) => [n.id, n.name]));
-  await notify(transfer.toUserId, 'Transfer approved', `${transfer.asset.tag} (${transfer.asset.name}) is now in your custody.`, 'TRANSFER');
-  await notify(transfer.fromUserId, 'Asset transferred', `${transfer.asset.tag} has been transferred to ${byId[transfer.toUserId]}.`, 'TRANSFER');
+  await notify(transfer.toUserId, "Transfer approved", `${transfer.asset.tag} (${transfer.asset.name}) is now in your custody.`, "TRANSFER");
+  await notify(transfer.fromUserId, "Asset transferred", `${transfer.asset.tag} has been transferred to ${byId[transfer.toUserId]}.`, "TRANSFER");
   await logActivity(user.id, `Approved transfer of ${transfer.asset.tag}: ${byId[transfer.fromUserId]} → ${byId[transfer.toUserId]}`, transfer.assetId);
-  return NextResponse.json({ ok: true, status: 'APPROVED' });
+  
+  return NextResponse.json({ ok: true, status: "APPROVED" });
 }

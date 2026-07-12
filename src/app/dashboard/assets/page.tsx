@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Sparkles, Package, User, Wrench, Check, AlertTriangle, X } from "lucide-react";
+import { Sparkles, Package, User, Wrench, Check, AlertTriangle, X, QrCode } from "lucide-react";
 import { api, fmtDate, useUser } from "@/lib/client";
 import { StatusPill, Modal, Spinner, EmptyState, useToast, Toast } from "@/components/ui";
 import { ASSET_STATUSES } from "@/lib/constants";
+import { QRScanner } from "@/components/QRScanner";
 
 type Asset = {
   id: string; tag: string; name: string; status: string; condition: string;
@@ -40,6 +41,7 @@ export default function AssetsPage() {
   const [twin, setTwin] = useState<Twin | null>(null);
   const [twinLoading, setTwinLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const [showScanner, setShowScanner] = useState(false);
 
   const load = useCallback(() => {
     const params = new URLSearchParams();
@@ -98,6 +100,9 @@ export default function AssetsPage() {
             />
             <button className="btn-ghost whitespace-nowrap" onClick={aiSearch}>
               <Sparkles size={15} className="text-primary" /> AI Search
+            </button>
+            <button className="btn-ghost whitespace-nowrap" onClick={() => setShowScanner(true)}>
+              <QrCode size={15} className="text-primary" /> Scan QR
             </button>
           </div>
           {aiInfo && <p className="text-xs text-primary">{aiInfo}</p>}
@@ -210,6 +215,14 @@ export default function AssetsPage() {
         />
       )}
       {toast && <Toast {...toast} />}
+      <QRScanner 
+        isOpen={showScanner} 
+        onClose={() => setShowScanner(false)} 
+        onScan={(scannedText) => {
+          setQ(scannedText);
+          setShowScanner(false);
+        }} 
+      />
     </div>
   );
 }

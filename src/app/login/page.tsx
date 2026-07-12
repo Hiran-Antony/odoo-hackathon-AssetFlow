@@ -40,7 +40,12 @@ export default function LoginPage() {
           <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" required />
         </div>
         <div>
-          <label className="label">Password</label>
+          <div className="flex items-center justify-between">
+            <label className="label">Password</label>
+            <Link href="/forgot-password" className="text-xs text-primary hover:underline" tabIndex={-1}>
+              Forgot password?
+            </Link>
+          </div>
           <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" required />
         </div>
         {error && <p className="text-sm text-danger">{error}</p>}

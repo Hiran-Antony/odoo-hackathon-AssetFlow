@@ -1,14 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, ArrowRight, Clock, Hash } from "lucide-react";
+import { AlertTriangle, ArrowRight, Clock, Hash, ShieldAlert } from "lucide-react";
 import { api, fmtDate, useUser } from "@/lib/client";
 import { StatusPill, Spinner, EmptyState, Toast, useToast, Modal } from "@/components/ui";
 
 type Asset = { id: string; tag: string; name: string; status: string };
 type Employee = { id: string; name: string; email: string; role: string };
+type ReturnRisk = { band: string; score: number; lateReturns: number; totalAllocations: number; lateReturnRate: number };
 type Conflict = {
-  available: boolean; status: string;
+  available: boolean; status: string; returnRisk: ReturnRisk | null;
   heldBy: { id: string; name: string; department: string | null; since: string; expectedReturn: string | null; overdueDays: number } | null;
 };
 type Allocation = {
@@ -17,9 +18,21 @@ type Allocation = {
 };
 type Transfer = {
   id: string; status: string; createdAt: string; queuePosition: number | null;
-  counterOfferDate: string | null; notes: string | null;
-  asset: Asset; fromUserName: string; toUserName: string; toUserId: string;
+  proposedDate: string | null; counterDate: string | null; notes: string | null;
+  escalationLabel: string; msUntilNextEscalation: number | null;
+  asset: Asset; fromUserId: string; toUserId: string; fromUserName: string; toUserName: string;
 };
+
+const RISK_COLOR: Record<string, string> = { Excellent: "#10B981", Good: "#6366F1", Fair: "#F59E0B", Risky: "#EF4444" };
+const XFER_PILL: Record<string, string> = {
+  PENDING: "RESERVED", COUNTERED: "UNDER_MAINTENANCE", QUEUED: "RETIRED", APPROVED: "AVAILABLE", REJECTED: "LOST",
+};
+
+function fmtMinutes(ms: number | null) {
+  if (ms == null) return null;
+  const mins = Math.ceil(ms / 60000);
+  return mins <= 0 ? "any moment" : `${mins}m`;
+}
 
 export default function AllocationsPage() {
   const { user } = useUser();
@@ -32,6 +45,7 @@ export default function AllocationsPage() {
   const [assetId, setAssetId] = useState("");
   const [employeeId, setEmployeeId] = useState("");
   const [expectedReturn, setExpectedReturn] = useState("");
+  const [proposedDate, setProposedDate] = useState("");
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [busy, setBusy] = useState(false);
   const [counterOfferModal, setCounterOfferModal] = useState<Transfer | null>(null);
@@ -45,17 +59,23 @@ export default function AllocationsPage() {
     api<{ transfers: Transfer[] }>("/api/transfers").then((r) => r.ok && setTransfers(r.data.transfers));
   }, []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const id = setInterval(load, 30000); // keeps escalation countdowns / queue state live
+    return () => clearInterval(id);
+  }, [load]);
 
+  // PREDICTIVE CONFLICT CHECK + RETURN RISK — fires on asset/employee selection, before submit
   useEffect(() => {
     setConflict(null);
     if (!assetId) return;
-    api<Conflict>(`/api/allocations/check?assetId=${assetId}`).then((r) => {
-      if (r.ok && !r.data.available) setConflict(r.data);
+    const qs = new URLSearchParams({ assetId, ...(employeeId ? { employeeId } : {}) });
+    api<Conflict>(`/api/allocations/check?${qs}`).then((r) => {
+      if (r.ok && (!r.data.available || r.data.returnRisk)) setConflict(r.data);
     });
-  }, [assetId]);
+  }, [assetId, employeeId]);
 
   const canAllocate = user && ["ADMIN", "ASSET_MANAGER", "DEPARTMENT_HEAD"].includes(user.role);
-  const canApprove = canAllocate;
+  const isApprover = canAllocate;
 
   async function allocate(e: React.FormEvent) {
     e.preventDefault();
@@ -76,24 +96,27 @@ export default function AllocationsPage() {
     if (!conflict?.heldBy) return;
     const r = await api<{ error?: string; isQueued?: boolean; queuePosition?: number }>("/api/transfers", {
       method: "POST",
-      body: JSON.stringify({ assetId, toUserId: employeeId || undefined }),
+      body: JSON.stringify({ assetId, toUserId: employeeId || undefined, proposedDate: proposedDate || undefined }),
     });
     if (r.ok) {
       show(r.data.isQueued
         ? `Added to transfer queue at position #${r.data.queuePosition}`
         : "Transfer request created");
+      setProposedDate("");
       load();
     }
     else show(r.data.error ?? "Failed", "error");
   }
 
-  async function decideTransfer(id: string, action: "APPROVED" | "REJECTED") {
+  async function act(id: string, action: string, counterDate?: string) {
     const r = await api<{ error?: string }>(`/api/transfers/${id}`, {
       method: "PATCH",
-      body: JSON.stringify({ action }),
+      body: JSON.stringify({ action, ...(counterDate ? { counterDate } : {}) }),
     });
-    if (r.ok) { show(`Transfer ${action.toLowerCase()}`); load(); }
-    else show(r.data.error ?? "Failed", "error");
+    if (r.ok) {
+      show(action === "COUNTER" ? "Counter-offer sent" : `Transfer ${action.toLowerCase().replace("_", " ")}`);
+      load();
+    } else show(r.data.error ?? "Failed", "error");
   }
 
   async function submitCounterOffer() {
@@ -142,7 +165,35 @@ export default function AllocationsPage() {
                 </select>
               </div>
 
-              {conflict && (
+              <div>
+                <label className="label">Employee</label>
+                <select className="input" value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} required>
+                  <option value="">Select employee…</option>
+                  {employees.map((emp) => <option key={emp.id} value={emp.id}>{emp.name} ({emp.email})</option>)}
+                </select>
+              </div>
+
+              {/* RETURN RISK PREDICTION — behavioral signal on the target employee */}
+              {conflict?.returnRisk && (
+                <div
+                  className="fade-up flex items-start gap-2 rounded-lg border p-3 text-sm"
+                  style={{ borderColor: `${RISK_COLOR[conflict.returnRisk.band]}55`, backgroundColor: `${RISK_COLOR[conflict.returnRisk.band]}15` }}
+                >
+                  <ShieldAlert size={16} className="mt-0.5 shrink-0" style={{ color: RISK_COLOR[conflict.returnRisk.band] }} />
+                  <div>
+                    <p className="font-semibold" style={{ color: RISK_COLOR[conflict.returnRisk.band] }}>
+                      Return risk: {conflict.returnRisk.band} ({conflict.returnRisk.score}/100)
+                    </p>
+                    <p className="text-xs text-slate-400">
+                      Returned late {conflict.returnRisk.lateReturns} of {conflict.returnRisk.totalAllocations} past allocations
+                      ({Math.round(conflict.returnRisk.lateReturnRate * 100)}%).
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* CONFLICT PANEL — appears live before submit */}
+              {conflict && !conflict.available && (
                 <div className="fade-up rounded-lg border border-danger/40 bg-danger/10 p-4">
                   <p className="mb-2 flex items-center gap-2 font-semibold text-danger">
                     <AlertTriangle size={16} /> CONFLICT DETECTED
@@ -166,79 +217,92 @@ export default function AllocationsPage() {
                     <p className="text-sm">Asset status is <StatusPill status={conflict.status} /> — not allocatable.</p>
                   )}
                   {conflict.heldBy && (
-                    <div className="mt-3 flex gap-2">
-                      <button type="button" className="btn-primary" onClick={requestTransfer}>
-                        Request Transfer <ArrowRight size={14} />
-                      </button>
-                      <button type="button" className="btn-ghost" onClick={() => { setAssetId(""); setConflict(null); }}>
-                        Choose different
-                      </button>
-                    </div>
+                    <>
+                      <div className="mt-3">
+                        <label className="label">Propose handover date (optional)</label>
+                        <input className="input" type="date" value={proposedDate} onChange={(e) => setProposedDate(e.target.value)} />
+                      </div>
+                      <div className="mt-3 flex gap-2">
+                        <button type="button" className="btn-primary" onClick={requestTransfer}>
+                          Request Transfer <ArrowRight size={14} />
+                        </button>
+                        <button type="button" className="btn-ghost" onClick={() => { setAssetId(""); setConflict(null); }}>
+                          Choose different
+                        </button>
+                      </div>
+                    </>
                   )}
                 </div>
               )}
 
               <div>
-                <label className="label">Employee</label>
-                <select className="input" value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} required>
-                  <option value="">Select employee…</option>
-                  {employees.map((emp) => <option key={emp.id} value={emp.id}>{emp.name} ({emp.email})</option>)}
-                </select>
-              </div>
-              <div>
                 <label className="label">Expected return date</label>
                 <input className="input" type="date" value={expectedReturn} onChange={(e) => setExpectedReturn(e.target.value)} />
               </div>
-              <button className="btn-primary w-full justify-center" disabled={busy || !!conflict}>
-                {conflict ? "Blocked — resolve conflict above" : busy ? "Allocating…" : "Allocate"}
+              <button className="btn-primary w-full justify-center" disabled={busy || (!!conflict && !conflict.available)}>
+                {conflict && !conflict.available ? "Blocked — resolve conflict above" : busy ? "Allocating…" : "Allocate"}
               </button>
             </form>
           </div>
         )}
 
         <div className="card">
-          <h2 className="mb-3 font-semibold">Transfer requests</h2>
+          <h2 className="mb-3 font-semibold">Transfer negotiation</h2>
           {transfers.length === 0 ? <EmptyState text="No transfer requests." /> : (
             <ul className="space-y-2">
-              {transfers.map((t) => (
-                <li key={t.id} className="rounded-lg border border-line bg-bg p-3 text-sm">
-                  <div className="flex items-center justify-between">
-                    <p className="font-medium">
-                      <span className="font-mono text-xs text-primary">{t.asset.tag}</span> {t.asset.name}
-                    </p>
-                    <StatusPill status={transferStatusColor[t.status] ?? "RESERVED"} />
-                  </div>
-                  <p className="mt-1 text-xs text-slate-400">
-                    {t.fromUserName} <ArrowRight size={11} className="inline" /> {t.toUserName} · {fmtDate(t.createdAt)}
-                  </p>
-                  {t.status === "QUEUED" && t.queuePosition && (
-                    <p className="mt-1 flex items-center gap-1 text-xs text-warning">
-                      <Hash size={11} /> Queue position #{t.queuePosition} — waiting for approval
-                    </p>
-                  )}
-                  {t.status === "COUNTER_OFFERED" && t.counterOfferDate && (
-                    <p className="mt-1 flex items-center gap-1 text-xs text-primary">
-                      <Clock size={11} /> Counter-offer: suggested return by {fmtDate(t.counterOfferDate)}
-                      {t.notes && <span className="ml-1 text-slate-400">— {t.notes}</span>}
-                    </p>
-                  )}
-                  {t.status === "PENDING" && canApprove && (
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      <button className="btn-success text-xs" onClick={() => decideTransfer(t.id, "APPROVED")}>Approve</button>
-                      <button className="btn-danger text-xs" onClick={() => decideTransfer(t.id, "REJECTED")}>Reject</button>
-                      <button className="btn-ghost text-xs" onClick={() => { setCounterOfferModal(t); setCounterDate(""); setCounterNotes(""); }}>
-                        Counter-offer
-                      </button>
+              {transfers.map((t) => {
+                const isHolder = user?.id === t.fromUserId;
+                const isRequester = user?.id === t.toUserId;
+                return (
+                  <li key={t.id} className="rounded-lg border border-line bg-bg p-3 text-sm">
+                    <div className="flex items-center justify-between">
+                      <p className="font-medium">
+                        <span className="font-mono text-xs text-primary">{t.asset.tag}</span> {t.asset.name}
+                      </p>
+                      <StatusPill status={XFER_PILL[t.status] ?? "RETIRED"} />
                     </div>
-                  )}
-                  {t.status === "COUNTER_OFFERED" && canApprove && (
-                    <div className="mt-2 flex gap-2">
-                      <button className="btn-success text-xs" onClick={() => decideTransfer(t.id, "APPROVED")}>Accept & Approve</button>
-                      <button className="btn-danger text-xs" onClick={() => decideTransfer(t.id, "REJECTED")}>Reject</button>
-                    </div>
-                  )}
-                </li>
-              ))}
+                    <p className="mt-1 text-xs text-slate-400">
+                      {t.fromUserName} <ArrowRight size={11} className="inline" /> {t.toUserName} · {fmtDate(t.createdAt)}
+                    </p>
+                    {t.status === "QUEUED" && t.queuePosition && (
+                      <p className="mt-1 flex items-center gap-1 text-xs text-warning">
+                        <Hash size={11} /> Queue position #{t.queuePosition} — waiting for approval
+                      </p>
+                    )}
+                    {t.proposedDate && <p className="text-xs text-slate-400">Proposed date: {fmtDate(t.proposedDate)}</p>}
+                    {t.status === "COUNTERED" && t.counterDate && (
+                      <p className="mt-1 flex items-center gap-1 text-xs text-primary">
+                        <Clock size={11} /> Counter-offer: suggested return by {fmtDate(t.counterDate)}
+                        {t.notes && <span className="ml-1 text-slate-400">— {t.notes}</span>}
+                      </p>
+                    )}
+                    {t.escalationLabel && (
+                      <p className="mt-1 flex items-center gap-1 text-xs font-bold text-danger">
+                        <AlertTriangle size={12} /> {t.escalationLabel}
+                      </p>
+                    )}
+                    {t.status === "PENDING" && t.msUntilNextEscalation != null && (
+                      <p className="mt-1 flex items-center gap-1 text-xs text-slate-500">
+                        <Clock size={11} /> Escalates in {fmtMinutes(t.msUntilNextEscalation)} if untouched
+                      </p>
+                    )}
+
+                    {t.status === "PENDING" && (isHolder || isApprover) && (
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <button className="btn-success text-xs" onClick={() => act(t.id, "APPROVE")}>Approve</button>
+                        <button className="btn-danger text-xs" onClick={() => act(t.id, "REJECT")}>Reject</button>
+                        <button className="btn-ghost text-xs" onClick={() => { setCounterOfferModal(t); setCounterDate(""); setCounterNotes(""); }}>Counter-offer</button>
+                      </div>
+                    )}
+                    {t.status === "COUNTERED" && (isRequester || isApprover) && (
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <button className="btn-success text-xs" onClick={() => act(t.id, "ACCEPT_COUNTER")}>Accept counter-offer</button>
+                        <button className="btn-danger text-xs" onClick={() => act(t.id, "REJECT_COUNTER")}>Reject</button>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>

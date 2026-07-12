@@ -5,6 +5,7 @@ import { requireUser, isErrorResponse } from "@/lib/auth";
 import { logActivity, notify } from "@/lib/services";
 import { triageDamage } from "@/lib/aiService";
 import { PRIORITIES } from "@/lib/constants";
+import { checkMaintenanceEscalation, escalationLabel, msUntilNextEscalation } from "@/lib/escalation";
 
 export async function GET() {
   const user = requireUser();
@@ -16,7 +17,19 @@ export async function GET() {
     },
     orderBy: { createdAt: "desc" },
   });
-  return NextResponse.json({ requests });
+
+  const levels = await Promise.all(
+    requests.map((r) => (r.status === "PENDING" ? checkMaintenanceEscalation(r) : Promise.resolve(r.escalationLevel)))
+  );
+
+  return NextResponse.json({
+    requests: requests.map((r, i) => ({
+      ...r,
+      escalationLevel: levels[i],
+      escalationLabel: escalationLabel(levels[i]),
+      msUntilNextEscalation: r.status === "PENDING" ? msUntilNextEscalation(r.lastActionAt, levels[i]) : null,
+    })),
+  });
 }
 
 const createSchema = z.object({

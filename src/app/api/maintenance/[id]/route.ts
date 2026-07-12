@@ -40,6 +40,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       where: { id: request.id },
       data: {
         status: t.to,
+        lastActionAt: new Date(),
+        escalationLevel: 0,
         ...(technicianId ? { technicianId } : {}),
         ...(action === "resolve" ? { resolvedAt: new Date() } : {}),
       },

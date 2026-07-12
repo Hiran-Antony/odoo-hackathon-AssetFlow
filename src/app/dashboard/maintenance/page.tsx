@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Sparkles, Wrench } from "lucide-react";
+import { Sparkles, Wrench, AlertTriangle, Clock } from "lucide-react";
 import { api, fmtDate, useUser } from "@/lib/client";
 import { Modal, EmptyState, Spinner, Toast, useToast } from "@/components/ui";
 
@@ -10,9 +10,16 @@ type Request = {
   id: string; issue: string; priority: string; status: string; createdAt: string;
   photoUrl: string | null; aiSeverity: string | null; aiCategory: string | null; aiSummary: string | null;
   technicianId: string | null;
+  escalationLabel: string; msUntilNextEscalation: number | null;
   asset: { id: string; tag: string; name: string; status: string };
   user: { id: string; name: string };
 };
+
+function fmtMinutes(ms: number | null) {
+  if (ms == null) return null;
+  const mins = Math.ceil(ms / 60000);
+  return mins <= 0 ? "any moment" : `${mins}m`;
+}
 
 const PRIORITY_COLOR: Record<string, string> = {
   CRITICAL: "#EF4444", HIGH: "#F97316", MEDIUM: "#F59E0B", LOW: "#10B981",
@@ -35,6 +42,10 @@ export default function MaintenancePage() {
     api<{ employees: { id: string; name: string; email: string }[] }>("/api/org/employees").then((r) => r.ok && setEmployees(r.data.employees));
   }, []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const id = setInterval(load, 30000); // keeps escalation countdowns live
+    return () => clearInterval(id);
+  }, [load]);
 
   const canManage = user && ["ADMIN", "ASSET_MANAGER"].includes(user.role);
 
@@ -123,6 +134,16 @@ export default function MaintenancePage() {
                     </span>
                   )}
                 </p>
+                {m.escalationLabel && (
+                  <p className="mt-1 flex items-center gap-1 text-xs font-bold text-danger">
+                    <AlertTriangle size={12} /> {m.escalationLabel}
+                  </p>
+                )}
+                {m.status === "PENDING" && m.msUntilNextEscalation != null && (
+                  <p className="mt-1 flex items-center gap-1 text-xs text-slate-500">
+                    <Clock size={11} /> Escalates in {fmtMinutes(m.msUntilNextEscalation)} if untouched
+                  </p>
+                )}
 
                 {canManage && (
                   <div className="mt-3 flex flex-wrap gap-2">
