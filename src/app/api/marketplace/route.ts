@@ -9,7 +9,10 @@ export async function GET(req: NextRequest) {
   if (isErrorResponse(user)) return user;
   const status = req.nextUrl.searchParams.get("status") ?? "OPEN";
   const listings = await prisma.marketplaceListing.findMany({
-    where: status === "ALL" ? undefined : { status },
+    where: {
+      ...(status === "ALL" ? {} : { status }),
+      asset: { organizationId: user.organizationId },
+    },
     include: {
       asset: { select: { id: true, tag: true, name: true, status: true, condition: true, location: true } },
     },

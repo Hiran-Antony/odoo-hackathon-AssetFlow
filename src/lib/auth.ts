@@ -39,6 +39,12 @@ export function requireUser(roles?: Role[]): SessionUser | NextResponse {
   if (!user) {
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
   }
+  // Tokens minted before multi-tenancy carry no organizationId — treating
+  // them as valid would run queries with an undefined tenant filter. Force
+  // a clean re-login instead (the client's 401 handler redirects to /login).
+  if (!user.organizationId) {
+    return NextResponse.json({ error: "Session expired — please sign in again" }, { status: 401 });
+  }
   if (roles && !roles.includes(user.role)) {
     return NextResponse.json(
       { error: `Requires role: ${roles.join(" or ")}` },

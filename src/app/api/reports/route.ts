@@ -7,6 +7,7 @@ export async function GET() {
   if (isErrorResponse(user)) return user;
 
   const assets = await prisma.asset.findMany({
+    where: { organizationId: user.organizationId },
     include: { category: { select: { name: true } }, department: { select: { name: true } } },
   });
 
@@ -18,6 +19,7 @@ export async function GET() {
   ).map(([name, value]) => ({ name, value }));
 
   const maintenance = await prisma.maintenanceRequest.findMany({
+    where: { asset: { organizationId: user.organizationId } },
     include: { asset: { include: { category: { select: { name: true } } } } },
   });
   const maintByCategory = Object.entries(
@@ -39,7 +41,7 @@ export async function GET() {
   // last-30-day allocation activity trend
   const since = new Date(Date.now() - 30 * 86400000);
   const recentAllocs = await prisma.allocation.findMany({
-    where: { createdAt: { gte: since } },
+    where: { createdAt: { gte: since }, asset: { organizationId: user.organizationId } },
     select: { createdAt: true },
   });
   const trendMap = new Map<string, number>();

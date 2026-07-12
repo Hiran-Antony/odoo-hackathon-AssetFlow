@@ -6,8 +6,11 @@ export async function GET() {
   const user = requireUser();
   if (isErrorResponse(user)) return user;
 
+  // Tenant isolation: scope everything through the asset's organization.
+  const orgAsset = { organizationId: user.organizationId };
+
   const overdue = await prisma.allocation.findMany({
-    where: { status: "ACTIVE", expectedReturn: { lt: new Date() } },
+    where: { status: "ACTIVE", expectedReturn: { lt: new Date() }, asset: orgAsset },
     include: {
       asset: { select: { tag: true, name: true } },
       user: { select: { name: true } },
@@ -16,11 +19,11 @@ export async function GET() {
   });
 
   const pendingTransfers = await prisma.transferRequest.findMany({
-    where: { status: "PENDING" },
+    where: { status: "PENDING", asset: orgAsset },
     include: { asset: { select: { tag: true, name: true } } },
   });
   const pendingMaintenance = await prisma.maintenanceRequest.findMany({
-    where: { status: "PENDING" },
+    where: { status: "PENDING", asset: orgAsset },
     include: { asset: { select: { tag: true, name: true } } },
   });
 

@@ -12,6 +12,7 @@ export async function GET(req: NextRequest) {
     where: {
       ...(assetId ? { assetId } : {}),
       status: { notIn: ["CANCELLED"] },
+      asset: { organizationId: user.organizationId },
     },
     include: {
       asset: { select: { id: true, tag: true, name: true } },

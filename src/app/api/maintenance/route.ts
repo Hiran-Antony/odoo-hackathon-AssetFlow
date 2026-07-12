@@ -11,6 +11,7 @@ export async function GET() {
   const user = requireUser();
   if (isErrorResponse(user)) return user;
   const requests = await prisma.maintenanceRequest.findMany({
+    where: { asset: { organizationId: user.organizationId } },
     include: {
       asset: { select: { id: true, tag: true, name: true, status: true } },
       user: { select: { id: true, name: true } },

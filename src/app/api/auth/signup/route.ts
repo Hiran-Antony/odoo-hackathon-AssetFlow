@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { signToken } from "@/lib/auth";
+import { bootstrapOrganization } from "@/lib/orgBootstrap";
 
 const schema = z.object({
   name: z.string().min(2),
@@ -46,6 +47,7 @@ export async function POST(req: NextRequest) {
       slug = `${baseSlug}-${++suffix}`;
     }
     const org = await prisma.organization.create({ data: { name: organizationName, slug } });
+    await bootstrapOrganization(org.id);
     organizationId = org.id;
     role = "ADMIN";
   } else {

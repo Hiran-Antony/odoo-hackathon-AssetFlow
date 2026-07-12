@@ -11,13 +11,14 @@ export async function GET(req: NextRequest) {
 
   const [entries, verify, actors] = await Promise.all([
     prisma.ledgerEntry.findMany({
-      where: assetId ? { assetId } : undefined,
+      // Tenant isolation via the acting user's organization (assetId is nullable).
+      where: { ...(assetId ? { assetId } : {}), actor: { organizationId: user.organizationId } },
       include: { asset: { select: { tag: true, name: true } } },
       orderBy: { seq: "desc" },
       take: assetId ? undefined : 100,
     }),
     verifyLedger(),
-    prisma.user.findMany({ select: { id: true, name: true } }),
+    prisma.user.findMany({ where: { organizationId: user.organizationId }, select: { id: true, name: true } }),
   ]);
   const actorById = Object.fromEntries(actors.map((a) => [a.id, a.name]));
 

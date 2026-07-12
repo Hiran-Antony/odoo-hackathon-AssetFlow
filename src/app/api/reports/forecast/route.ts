@@ -10,8 +10,8 @@ export async function GET() {
   if (isErrorResponse(user)) return user;
 
   const [conflictForecast, demandTrend] = await Promise.all([
-    computeConflictForecast(),
-    computeDemandTrend(),
+    computeConflictForecast(user.organizationId),
+    computeDemandTrend(user.organizationId),
   ]);
 
   return NextResponse.json({ conflictForecast, demandTrend });

@@ -1,18 +1,50 @@
 "use client";
 
+import { useState } from "react";
 import { signIn } from "next-auth/react";
 import Link from "next/link";
+import { api } from "@/lib/client";
 import { AuthShell } from "@/components/AuthShell";
 
 export default function SignupPage() {
+  const [mode, setMode] = useState<"create" | "join">("create");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [organizationName, setOrganizationName] = useState("");
+  const [orgSlug, setOrgSlug] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    const r = await api<{ error?: string }>("/api/auth/signup", {
+      method: "POST",
+      body: JSON.stringify({
+        name,
+        email,
+        password,
+        ...(mode === "create" ? { organizationName } : { orgSlug }),
+      }),
+    });
+    if (r.ok) {
+      window.location.href = "/dashboard";
+    } else {
+      setError(r.data.error ?? "Signup failed");
+      setBusy(false);
+    }
+  }
+
   return (
     <AuthShell>
       <h2 className="mb-1 text-2xl font-bold">Create your account</h2>
       <p className="mb-6 text-sm text-slate-400">
-        Your account starts as <span className="font-semibold text-success">Employee</span>. Contact your Admin to assign a role.
+        Start a new organization (you become its Admin) or join an existing one as an Employee.
       </p>
 
-      <button 
+      <button
         onClick={() => signIn('google', { callbackUrl: '/sync' })}
         className="btn-primary w-full justify-center flex items-center gap-2 bg-white text-black hover:bg-slate-100"
       >
@@ -26,6 +58,61 @@ export default function SignupPage() {
         </svg>
         Sign up with Google
       </button>
+
+      <div className="my-6 flex items-center gap-3 text-sm text-slate-500">
+        <div className="h-[1px] flex-1 bg-line"></div>
+        <span>or with email</span>
+        <div className="h-[1px] flex-1 bg-line"></div>
+      </div>
+
+      <div className="mb-4 flex gap-2">
+        <button
+          type="button"
+          className={`${mode === "create" ? "btn-primary" : "btn-ghost"} flex-1 justify-center text-xs`}
+          onClick={() => setMode("create")}
+        >
+          Create organization
+        </button>
+        <button
+          type="button"
+          className={`${mode === "join" ? "btn-primary" : "btn-ghost"} flex-1 justify-center text-xs`}
+          onClick={() => setMode("join")}
+        >
+          Join with org code
+        </button>
+      </div>
+
+      <form onSubmit={submit} className="space-y-4">
+        <div>
+          <label className="label">Full name</label>
+          <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Priya Sharma" required />
+        </div>
+        <div>
+          <label className="label">Email</label>
+          <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" required />
+        </div>
+        <div>
+          <label className="label">Password</label>
+          <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" minLength={6} required />
+        </div>
+        {mode === "create" ? (
+          <div>
+            <label className="label">Organization name</label>
+            <input className="input" value={organizationName} onChange={(e) => setOrganizationName(e.target.value)} placeholder="Acme Corp" required />
+            <p className="mt-1 text-xs text-slate-500">You&apos;ll be the Admin of this new organization.</p>
+          </div>
+        ) : (
+          <div>
+            <label className="label">Organization code</label>
+            <input className="input" value={orgSlug} onChange={(e) => setOrgSlug(e.target.value)} placeholder="acme-corp" required />
+            <p className="mt-1 text-xs text-slate-500">Ask your Admin for the org code. You&apos;ll join as an Employee.</p>
+          </div>
+        )}
+        {error && <p className="text-sm text-danger">{error}</p>}
+        <button className="btn-primary w-full justify-center" disabled={busy}>
+          {busy ? "Creating account…" : "Sign up"}
+        </button>
+      </form>
 
       <p className="mt-6 text-sm text-slate-400 text-center">
         Already registered? <Link href="/login" className="text-primary hover:underline">Sign in</Link>

@@ -3,6 +3,7 @@ import CredentialsProvider from 'next-auth/providers/credentials';
 import GoogleProvider from 'next-auth/providers/google';
 import { prisma } from '@/lib/prisma';
 import bcrypt from 'bcryptjs';
+import { bootstrapOrganization } from '@/lib/orgBootstrap';
 
 export const authOptions: NextAuthOptions = {
   providers: [
@@ -51,6 +52,7 @@ export const authOptions: NextAuthOptions = {
             slug = `${baseSlug}-${++suffix}`;
           }
           const org = await prisma.organization.create({ data: { name: `${displayName}'s Organization`, slug } });
+          await bootstrapOrganization(org.id);
           await prisma.user.create({
             data: {
               organizationId: org.id,

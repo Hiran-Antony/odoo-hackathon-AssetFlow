@@ -7,7 +7,9 @@ import { logActivity } from "@/lib/services";
 export async function GET() {
   const user = requireUser();
   if (isErrorResponse(user)) return user;
+  // AuditCycle has no organizationId column — scope via its items' assets.
   const cycles = await prisma.auditCycle.findMany({
+    where: { items: { some: { asset: { organizationId: user.organizationId } } } },
     include: { items: { include: { asset: { select: { id: true, tag: true, name: true, status: true, discrepancyCount: true } } } } },
     orderBy: { createdAt: "desc" },
   });

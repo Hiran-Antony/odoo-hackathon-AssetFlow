@@ -28,10 +28,10 @@ export type ConflictForecastItem = {
  * pattern is strong enough — predicts its next occurrence will be contested.
  * Pure historical-frequency analysis, no AI call (fast, deterministic, always available).
  */
-export async function computeConflictForecast(): Promise<ConflictForecastItem[]> {
+export async function computeConflictForecast(organizationId: string): Promise<ConflictForecastItem[]> {
   const since = new Date(Date.now() - 56 * DAY_MS); // 8 weeks
   const assets = await prisma.asset.findMany({
-    where: { isBookable: true, status: { notIn: ["RETIRED", "DISPOSED"] } },
+    where: { organizationId, isBookable: true, status: { notIn: ["RETIRED", "DISPOSED"] } },
     select: { id: true, tag: true, name: true, location: true },
   });
   if (assets.length === 0) return [];
@@ -98,18 +98,19 @@ export type DemandTrendItem = {
  * 30 days against the prior 30, and flags categories trending toward
  * shortage (rising demand + little available slack).
  */
-export async function computeDemandTrend(): Promise<DemandTrendItem[]> {
+export async function computeDemandTrend(organizationId: string): Promise<DemandTrendItem[]> {
   const now = Date.now();
   const last30Start = new Date(now - 30 * DAY_MS);
   const prev30Start = new Date(now - 60 * DAY_MS);
 
-  const categories = await prisma.assetCategory.findMany({ select: { id: true, name: true } });
+  const categories = await prisma.assetCategory.findMany({ where: { organizationId }, select: { id: true, name: true } });
   const assets = await prisma.asset.findMany({
+    where: { organizationId },
     select: { id: true, categoryId: true, status: true },
   });
 
   const allocations = await prisma.allocation.findMany({
-    where: { createdAt: { gte: prev30Start } },
+    where: { createdAt: { gte: prev30Start }, asset: { organizationId } },
     select: { createdAt: true, assetId: true },
   });
   const assetCategoryById = new Map(assets.map((a) => [a.id, a.categoryId]));

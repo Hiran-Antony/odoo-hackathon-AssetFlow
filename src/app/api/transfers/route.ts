@@ -9,6 +9,7 @@ export async function GET() {
   const user = requireUser();
   if (isErrorResponse(user)) return user;
   const transfers = await prisma.transferRequest.findMany({
+    where: { asset: { organizationId: user.organizationId } },
     include: { asset: { select: { id: true, tag: true, name: true, status: true } } },
     orderBy: [{ status: "asc" }, { queuePosition: "asc" }, { createdAt: "desc" }],
   });

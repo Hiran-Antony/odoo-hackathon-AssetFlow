@@ -10,7 +10,10 @@ export async function GET(req: NextRequest) {
   if (isErrorResponse(user)) return user;
   const active = req.nextUrl.searchParams.get("active");
   const allocations = await prisma.allocation.findMany({
-    where: active === "true" ? { status: "ACTIVE" } : undefined,
+    where: {
+      ...(active === "true" ? { status: "ACTIVE" } : {}),
+      asset: { organizationId: user.organizationId },
+    },
     include: {
       asset: { select: { id: true, tag: true, name: true, status: true } },
       user: { select: { id: true, name: true, email: true } },

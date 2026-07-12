@@ -13,6 +13,7 @@ export async function GET() {
   if (isErrorResponse(user)) return user;
 
   const cases = await prisma.offboardingCase.findMany({
+    where: { user: { organizationId: user.organizationId } },
     include: {
       user: { select: { id: true, name: true, email: true, department: { select: { name: true } } } },
       initiatedBy: { select: { name: true } },

@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { signOut } from "next-auth/react";
 import {
   LayoutDashboard, Boxes, ArrowLeftRight, CalendarClock, Wrench,
   ClipboardCheck, BarChart3, Bell, Building2, LogOut, Menu, X, Sun, Moon, Store, Link2, UserMinus,
@@ -28,7 +29,6 @@ const NAV = [
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const router = useRouter();
   const { user } = useUser();
   const [unread, setUnread] = useState(0);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -51,9 +51,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, [darkMode]);
 
   async function logout() {
+    // Two session cookies exist: the legacy assetflow_token (read by API
+    // routes) and NextAuth's session token (checked by the middleware).
+    // Clearing only one leaves the middleware bouncing /login back to
+    // /dashboard — the "can't sign out" bug.
     await api("/api/auth/logout", { method: "POST" });
-    router.push("/login");
-    router.refresh();
+    await signOut({ redirect: false });
+    window.location.href = "/login";
   }
 
   const navItems = NAV.filter((n) => !n.roles || (user && n.roles.includes(user.role)));
