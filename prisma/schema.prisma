@@ -67,12 +67,14 @@ model Asset {
   acquisitionCost     Float?
   photoUrl            String?
   discrepancyCount    Int                  @default(0)
-  allocations         Allocation[]
-  bookings            Booking[]
-  maintenanceRequests MaintenanceRequest[]
-  auditItems          AuditItem[]
-  activityLogs        ActivityLog[]
-  transferRequests    TransferRequest[]
+  allocations          Allocation[]
+  bookings             Booking[]
+  maintenanceRequests  MaintenanceRequest[]
+  auditItems           AuditItem[]
+  activityLogs         ActivityLog[]
+  transferRequests     TransferRequest[]
+  damageAssessments    DamageAssessment[]
+  maintenanceAlerts    MaintenanceAlert[]
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt
 
@@ -188,4 +190,36 @@ model Notification {
   read      Boolean  @default(false)
   type      String
   createdAt DateTime @default(now())
+}
+
+model DamageAssessment {
+  id                String   @id @default(cuid())
+  assetId           String
+  asset             Asset    @relation(fields: [assetId], references: [id])
+  severityScore     Int      // 1-10
+  damageType        String   // Physical|Liquid|Electrical|Cosmetic|Structural
+  detailedFindings  String
+  repairCostBracket String
+  recommendedAction String
+  confidence        Float
+  imageUrl          String?
+  modelUsed         String?
+  createdAt         DateTime @default(now())
+
+  @@index([assetId])
+}
+
+model MaintenanceAlert {
+  id             String    @id @default(cuid())
+  assetId        String
+  asset          Asset     @relation(fields: [assetId], references: [id])
+  alertType      String
+  priority       String    // High|Medium|Low
+  recommendation String
+  actionByDate   String?
+  modelUsed      String?
+  dismissedAt    DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([assetId])
 }

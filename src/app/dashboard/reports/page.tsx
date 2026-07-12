@@ -5,10 +5,12 @@ import {
   PieChart, Pie, Cell, ResponsiveContainer, BarChart, Bar, XAxis, YAxis,
   Tooltip, LineChart, Line, CartesianGrid,
 } from "recharts";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { api } from "@/lib/client";
 import { Spinner, EmptyState } from "@/components/ui";
 import { STATUS_COLORS } from "@/lib/constants";
-import { Download, FileText } from "lucide-react";
+import { Sparkles, Download, FileText } from "lucide-react";
 
 type Report = {
   statusDonut: { name: string; value: number }[];
@@ -17,6 +19,15 @@ type Report = {
   allocationTrend: { date: string; count: number }[];
   retirementCandidates: { id: string; tag: string; name: string; discrepancyCount: number; status: string }[];
   totals: { assets: number; value: number };
+};
+
+type AuditReport = {
+  title: string;
+  executive_summary: string;
+  sections: { heading: string; content: string }[];
+  generated_timestamp: string;
+  markdown: string;
+  source: string;
 };
 
 const TOOLTIP_STYLE = {
@@ -38,10 +49,48 @@ function exportCSV(data: { name: string; value: number }[], filename: string, he
 export default function ReportsPage() {
   const [data, setData] = useState<Report | null>(null);
   const reportRef = useRef<HTMLDivElement>(null);
+  const [auditReport, setAuditReport] = useState<AuditReport | null>(null);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditCooldown, setAuditCooldown] = useState(false);
+  const [auditError, setAuditError] = useState("");
 
   useEffect(() => {
     api<Report>("/api/reports").then((r) => r.ok && setData(r.data));
   }, []);
+
+  async function generateReport() {
+    if (auditCooldown) return;
+    setAuditLoading(true);
+    setAuditError("");
+    setAuditReport(null);
+    setAuditCooldown(true);
+
+    try {
+      const r = await api<AuditReport>("/api/ai/audit-report", { method: "POST" });
+      if (r.ok && r.data.title) {
+        setAuditReport(r.data);
+      } else {
+        setAuditError("Report generation failed. Try again or contact support.");
+        setAuditCooldown(false);
+      }
+    } catch {
+      setAuditError("Report generation failed. Try again or contact support.");
+      setAuditCooldown(false);
+    }
+    setAuditLoading(false);
+    setTimeout(() => setAuditCooldown(false), 30000); // 30s cooldown
+  }
+
+  function downloadMarkdown() {
+    if (!auditReport?.markdown) return;
+    const blob = new Blob([auditReport.markdown], { type: "text/markdown" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `audit-report-${new Date().toISOString().slice(0, 10)}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
 
   if (!data) return <Spinner />;
 
@@ -158,6 +207,72 @@ export default function ReportsPage() {
               </li>
             ))}
           </ul>
+        )}
+      </div>
+
+      {/* AI AUDIT REPORT */}
+      <div className="card">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="flex items-center gap-2 font-semibold">
+            <FileText size={16} className="text-primary" />
+            AI Audit Report
+          </h2>
+          <div className="flex gap-2">
+            {auditReport && (
+              <button className="btn-ghost text-xs" onClick={downloadMarkdown}>
+                <Download size={13} /> Download Markdown
+              </button>
+            )}
+            <button
+              className="btn-primary text-xs"
+              onClick={generateReport}
+              disabled={auditCooldown || auditLoading}
+            >
+              <Sparkles size={13} />
+              {auditLoading ? "Generating…" : auditCooldown ? "Cooldown…" : "Generate Report"}
+            </button>
+          </div>
+        </div>
+
+        {auditLoading && (
+          <div className="flex items-center gap-2 py-6 justify-center text-sm text-slate-400">
+            <div className="h-4 w-4 animate-spin rounded-full border-2 border-line border-t-primary" />
+            Generating AI audit report…
+          </div>
+        )}
+
+        {auditError && (
+          <p className="text-sm text-danger py-2">{auditError}</p>
+        )}
+
+        {auditReport && (
+          <div className="fade-up space-y-4">
+            <div className="rounded-lg border border-primary/30 bg-primary/10 px-4 py-3">
+              <h3 className="text-lg font-bold text-primary">{auditReport.title}</h3>
+              <p className="mt-1 text-xs text-slate-400">
+                Generated: {new Date(auditReport.generated_timestamp).toLocaleString()}
+                {auditReport.source === "ai" && " · AI-generated ✨"}
+              </p>
+            </div>
+
+            <div className="rounded-lg border border-line bg-bg p-4">
+              <h4 className="text-sm font-semibold text-slate-300 mb-2">Executive Summary</h4>
+              <p className="text-sm text-slate-300 leading-relaxed">{auditReport.executive_summary}</p>
+            </div>
+
+            {auditReport.sections.map((section, i) => (
+              <div key={i} className="rounded-lg border border-line bg-bg p-4">
+                <h4 className="text-sm font-semibold text-slate-300 mb-2">{section.heading}</h4>
+                <div className="prose prose-sm prose-invert max-w-none text-slate-300 text-sm [&_table]:w-full [&_table]:text-xs [&_th]:text-left [&_th]:px-2 [&_th]:py-2 [&_th]:border-b [&_th]:border-line [&_th]:text-slate-400 [&_td]:px-2 [&_td]:py-2 [&_td]:border-b [&_td]:border-line/50 [&_li]:text-slate-300 [&_strong]:text-slate-200 mt-2">
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{section.content}</ReactMarkdown>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {!auditReport && !auditLoading && !auditError && (
+          <EmptyState text="Click 'Generate Report' to create an AI-powered audit report." />
         )}
       </div>
     </div>

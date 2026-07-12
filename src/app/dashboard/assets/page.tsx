@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Sparkles, Package, User, Wrench, Check, AlertTriangle, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Sparkles, Package, User, Wrench, Check, AlertTriangle, X, Camera, Upload } from "lucide-react";
 import { api, fmtDate, useUser } from "@/lib/client";
 import { StatusPill, Modal, Spinner, EmptyState, useToast, Toast } from "@/components/ui";
 import { ASSET_STATUSES } from "@/lib/constants";
@@ -22,10 +22,57 @@ type Twin = {
   alerts: string[];
   currentHolder: { id: string; name: string; since: string; expectedReturn: string | null } | null;
 };
+type DamageAssessment = {
+  id: string;
+  severityScore: number;
+  damageType: string;
+  detailedFindings: string;
+  repairCostBracket: string;
+  recommendedAction: string;
+  confidence: number;
+  createdAt: string;
+};
 
 const ICONS: Record<string, typeof Package> = {
   package: Package, user: User, wrench: Wrench, check: Check, alert: AlertTriangle,
 };
+
+// ─── Image Compression Utility ──────────────────────────────────────────
+async function compressImage(file: File): Promise<{ base64: string; mime: string }> {
+  return new Promise((resolve) => {
+    const canvas = document.createElement("canvas");
+    const img = new Image();
+    img.onload = () => {
+      const MAX = 800;
+      let { width, height } = img;
+      if (width > height && width > MAX) { height = (height * MAX) / width; width = MAX; }
+      else if (height > MAX) { width = (width * MAX) / height; height = MAX; }
+      canvas.width = width;
+      canvas.height = height;
+      canvas.getContext("2d")!.drawImage(img, 0, 0, width, height);
+      canvas.toBlob(
+        (blob) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const dataUrl = reader.result as string;
+            resolve({ base64: dataUrl.split(",")[1], mime: "image/jpeg" });
+          };
+          reader.readAsDataURL(blob!);
+        },
+        "image/jpeg",
+        0.75
+      );
+    };
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+// ─── Severity color helper ──────────────────────────────────────────────
+function severityColor(score: number): string {
+  if (score <= 3) return "#10B981"; // green
+  if (score <= 6) return "#F59E0B"; // yellow
+  return "#EF4444"; // red
+}
 
 export default function AssetsPage() {
   const { user } = useUser();
@@ -37,9 +84,22 @@ export default function AssetsPage() {
   const [status, setStatus] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [aiInfo, setAiInfo] = useState("");
+  const [aiFilters, setAiFilters] = useState<string[]>([]);
+  const [aiSearching, setAiSearching] = useState(false);
   const [twin, setTwin] = useState<Twin | null>(null);
   const [twinLoading, setTwinLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Damage assessment state
+  const [assessOpen, setAssessOpen] = useState(false);
+  const [assessLoading, setAssessLoading] = useState(false);
+  const [assessResult, setAssessResult] = useState<{
+    severity_score: number; damage_type: string; detailed_findings: string;
+    repair_cost_bracket: string; recommended_action: string; confidence: number;
+    technician_notes: string; deprecation_risk: boolean;
+  } | null>(null);
+  const [assessHistory, setAssessHistory] = useState<DamageAssessment[]>([]);
 
   const load = useCallback(() => {
     const params = new URLSearchParams();
@@ -55,26 +115,109 @@ export default function AssetsPage() {
     api<{ departments: Department[] }>("/api/org/departments").then((r) => r.ok && setDepartments(r.data.departments));
   }, []);
 
-  async function aiSearch() {
-    if (!q.trim()) return;
+  // Debounced AI search
+  function onQueryChange(value: string) {
+    setQ(value);
+    setAiInfo("");
+    setAiFilters([]);
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    if (value.trim().length >= 3) {
+      debounceRef.current = setTimeout(() => aiSearch(value), 600);
+    }
+  }
+
+  async function aiSearch(query?: string) {
+    const searchQuery = query || q;
+    if (!searchQuery.trim()) return;
+    setAiSearching(true);
     setAiInfo("Thinking…");
-    const r = await api<{ assets: Asset[]; filters: Record<string, string>; source: string }>("/api/ai/search", {
-      method: "POST",
-      body: JSON.stringify({ query: q }),
-    });
-    if (r.ok) {
-      setAssets(r.data.assets);
-      const f = Object.entries(r.data.filters).filter(([k, v]) => v && k !== "source").map(([k, v]) => `${k}: ${v}`).join(" · ");
-      setAiInfo(`✨ Interpreted as → ${f || "free text"}`);
-    } else setAiInfo("");
+    try {
+      const r = await api<{ assets: Asset[]; filters: Record<string, any>; source: string }>("/api/ai/search", {
+        method: "POST",
+        body: JSON.stringify({ query: searchQuery }),
+      });
+      if (r.ok) {
+        setAssets(r.data.assets);
+        
+        // Map rich filters to badges
+        const badges: string[] = [];
+        const f = r.data.filters;
+        if (f.statuses?.length) badges.push(`Status: ${f.statuses.join(", ")}`);
+        if (f.categories?.length) badges.push(`Category: ${f.categories.join(", ")}`);
+        if (f.departments?.length) badges.push(`Dept: ${f.departments.join(", ")}`);
+        if (f.keyword) badges.push(`Keyword: ${f.keyword}`);
+        if (f.holderName) badges.push(`Holder: ${f.holderName}`);
+        if (f.minCost || f.maxCost) {
+            const min = f.minCost ? `$${f.minCost}` : "$0";
+            const max = f.maxCost ? `$${f.maxCost}` : "+";
+            badges.push(`Cost: ${min} - ${max}`);
+        }
+        if (f.condition) badges.push(`Condition: ${f.condition}`);
+        if (f.bookableOnly) badges.push("Bookable items only");
+
+        setAiFilters(badges);
+        setAiInfo(f.insight ? f.insight : `Parsed successfully (${r.data.source})`);
+      } else {
+        setAiInfo("");
+      }
+    } catch {
+      setAiInfo("");
+    }
+    setAiSearching(false);
   }
 
   async function openTwin(id: string) {
     setTwinLoading(true);
     setTwin(null);
+    setAssessResult(null);
+    setAssessHistory([]);
     const r = await api<Twin>(`/api/assets/${id}`);
-    if (r.ok) setTwin(r.data);
+    if (r.ok) {
+      setTwin(r.data);
+      // Load assessment history
+      api<{ assessments: DamageAssessment[] }>(`/api/ai/damage-assess?assetId=${id}`).then((h) => {
+        if (h.ok) setAssessHistory(h.data.assessments);
+      });
+    }
     setTwinLoading(false);
+  }
+
+  async function handleDamageAssess(file: File) {
+    if (!twin) return;
+    setAssessLoading(true);
+    setAssessResult(null);
+    try {
+      const { base64, mime } = await compressImage(file);
+      const r = await api<{
+        assessment: {
+          severity_score: number; damage_type: string; detailed_findings: string;
+          repair_cost_bracket: string; recommended_action: string; confidence: number;
+          technician_notes: string; deprecation_risk: boolean;
+        };
+        source: string;
+      }>("/api/ai/damage-assess", {
+        method: "POST",
+        body: JSON.stringify({
+          assetId: twin.asset.id,
+          imageBase64: base64,
+          mimeType: mime,
+        }),
+      });
+      if (r.ok) {
+        setAssessResult(r.data.assessment);
+        show(r.data.source === "ai" ? "AI assessment complete ✨" : "Assessment complete");
+        // Refresh history
+        api<{ assessments: DamageAssessment[] }>(`/api/ai/damage-assess?assetId=${twin.asset.id}`).then((h) => {
+          if (h.ok) setAssessHistory(h.data.assessments);
+        });
+      } else {
+        show("Analysis unavailable. Please log notes manually.", "error");
+      }
+    } catch {
+      show("Analysis unavailable. Please log notes manually.", "error");
+    }
+    setAssessLoading(false);
+    setAssessOpen(false);
   }
 
   const canManage = user && ["ADMIN", "ASSET_MANAGER"].includes(user.role);
@@ -89,18 +232,41 @@ export default function AssetsPage() {
 
         <div className="card space-y-3">
           <div className="flex gap-2">
-            <input
-              className="input"
-              placeholder='Search — or try AI: "laptops that need repair"'
-              value={q}
-              onChange={(e) => { setQ(e.target.value); setAiInfo(""); }}
-              onKeyDown={(e) => e.key === "Enter" && aiSearch()}
-            />
-            <button className="btn-ghost whitespace-nowrap" onClick={aiSearch}>
+            <div className="relative flex-1">
+              <input
+                className="input"
+                placeholder='Search — or try AI: "laptops that need repair"'
+                value={q}
+                onChange={(e) => onQueryChange(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && aiSearch()}
+              />
+              {aiSearching && (
+                <div className="absolute right-3 top-1/2 -translate-y-1/2">
+                  <div className="h-4 w-4 animate-spin rounded-full border-2 border-line border-t-primary" />
+                </div>
+              )}
+            </div>
+            <button className="btn-ghost whitespace-nowrap" onClick={() => aiSearch()}>
               <Sparkles size={15} className="text-primary" /> AI Search
             </button>
           </div>
-          {aiInfo && <p className="text-xs text-primary">{aiInfo}</p>}
+          {(aiInfo || aiFilters.length > 0) && (
+            <div className="mb-6 flex flex-col items-start gap-3 rounded-lg border border-primary/20 bg-primary/5 px-4 py-3 sm:flex-row sm:items-center">
+              <div className="flex shrink-0 items-center gap-1.5 text-xs font-semibold text-primary">
+                <Sparkles size={14} /> AI Analysis:
+              </div>
+              <div className="text-sm text-slate-300">{aiInfo}</div>
+              {aiFilters.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-2 sm:mt-0 sm:ml-auto">
+                  {aiFilters.map((f) => (
+                    <span key={f} className="rounded-full bg-primary/20 px-2.5 py-1 text-xs font-medium text-primary shadow-sm border border-primary/20">
+                      {f}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           <div className="flex flex-wrap gap-2">
             <select className="input max-w-48" value={status} onChange={(e) => setStatus(e.target.value)}>
               <option value="">All statuses</option>
@@ -165,6 +331,84 @@ export default function AssetsPage() {
                   </div>
                 )}
 
+                {/* AI DAMAGE ASSESSMENT SECTION */}
+                <div className="mt-4">
+                  <p className="label">AI condition assessment</p>
+                  <div className="mt-1 flex gap-2">
+                    <button
+                      className="btn-ghost text-xs"
+                      onClick={() => setAssessOpen(true)}
+                      disabled={assessLoading}
+                    >
+                      <Camera size={14} />
+                      {assessLoading ? "Analyzing…" : "Assess Condition"}
+                    </button>
+                  </div>
+
+                  {assessLoading && (
+                    <div className="mt-2 flex items-center gap-2 text-xs text-slate-400">
+                      <div className="h-3 w-3 animate-spin rounded-full border border-line border-t-primary" />
+                      Analyzing condition with AI…
+                    </div>
+                  )}
+
+                  {assessResult && (
+                    <div className="mt-2 rounded-lg border border-line bg-bg p-3 text-xs fade-up">
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="flex items-center gap-1 font-semibold text-primary">
+                          <Sparkles size={12} /> AI Assessment
+                        </span>
+                        <span
+                          className="rounded px-2 py-0.5 font-bold text-xs"
+                          style={{
+                            backgroundColor: `${severityColor(assessResult.severity_score)}22`,
+                            color: severityColor(assessResult.severity_score),
+                            border: `1px solid ${severityColor(assessResult.severity_score)}44`,
+                          }}
+                        >
+                          {assessResult.severity_score}/10
+                        </span>
+                      </div>
+                      <div className="space-y-1.5 text-slate-300">
+                        <p><b>Type:</b> {assessResult.damage_type}</p>
+                        <p><b>Findings:</b> {assessResult.detailed_findings}</p>
+                        <p><b>Cost estimate:</b> {assessResult.repair_cost_bracket}</p>
+                        <p><b>Action:</b> {assessResult.recommended_action}</p>
+                        {assessResult.technician_notes && <p><b>Notes:</b> {assessResult.technician_notes}</p>}
+                        {assessResult.deprecation_risk && (
+                          <p className="text-warning font-medium">⚠ Deprecation risk flagged</p>
+                        )}
+                        <p className="text-slate-500">Confidence: {Math.round(assessResult.confidence * 100)}%</p>
+                      </div>
+                    </div>
+                  )}
+
+                  {assessHistory.length > 0 && (
+                    <div className="mt-3">
+                      <p className="label">Assessment history</p>
+                      <div className="mt-1 space-y-1.5">
+                        {assessHistory.slice(0, 5).map((a) => (
+                          <div key={a.id} className="flex items-center justify-between rounded border border-line px-2 py-1.5 text-xs">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className="rounded px-1.5 py-0.5 font-bold"
+                                style={{
+                                  backgroundColor: `${severityColor(a.severityScore)}22`,
+                                  color: severityColor(a.severityScore),
+                                }}
+                              >
+                                {a.severityScore}/10
+                              </span>
+                              <span className="text-slate-400">{a.damageType}</span>
+                            </div>
+                            <span className="text-slate-500">{fmtDate(a.createdAt)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 <div className="mt-4">
                   <p className="label">Lifecycle timeline</p>
                   <ul className="mt-2 space-y-0">
@@ -199,6 +443,32 @@ export default function AssetsPage() {
           </div>
         </aside>
       )}
+
+      {/* DAMAGE PHOTO UPLOAD MODAL */}
+      <Modal open={assessOpen} onClose={() => setAssessOpen(false)} title="Assess Asset Condition">
+        <div className="space-y-3">
+          <p className="text-sm text-slate-400">
+            Upload a photo of the asset. AI will analyze its condition and provide a detailed assessment.
+          </p>
+          <div className="rounded-lg border border-primary/30 bg-primary/10 p-2 text-xs text-slate-300">
+            <Sparkles size={12} className="mr-1 inline text-primary" />
+            Gemini AI analyzes physical damage, screen issues, corrosion, liquid damage, and cosmetic wear.
+          </div>
+          <label className="flex cursor-pointer flex-col items-center gap-2 rounded-lg border-2 border-dashed border-line p-6 hover:border-primary/50 transition-colors">
+            <Upload size={24} className="text-slate-400" />
+            <span className="text-sm text-slate-400">Click to upload photo</span>
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) handleDamageAssess(file);
+              }}
+            />
+          </label>
+        </div>
+      </Modal>
 
       {canManage && (
         <CreateAssetModal

@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { api, useUser } from "@/lib/client";
 import { RoleBadge } from "@/components/ui";
+import ChatWidget from "@/components/ChatWidget";
 
 const NAV = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -140,6 +141,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </header>
         <main className="p-4 md:p-6">{children}</main>
       </div>
+      <ChatWidget />
     </div>
   );
 }

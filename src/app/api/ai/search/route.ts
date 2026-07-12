@@ -6,7 +6,7 @@ import { parseSearchQuery } from "@/lib/aiService";
 
 const schema = z.object({ query: z.string().min(2) });
 
-// Natural-language asset search: "broken laptops in Engineering" → filters → results.
+// Advanced Semantic Asset Search
 export async function POST(req: NextRequest) {
   const user = requireUser();
   if (isErrorResponse(user)) return user;
@@ -24,17 +24,57 @@ export async function POST(req: NextRequest) {
     departments.map((d) => d.name)
   );
 
-  const where: Record<string, unknown> = {};
-  if (filters.status) where.status = filters.status;
-  if (filters.category) {
-    const cat = categories.find((c) => c.name.toLowerCase() === filters.category!.toLowerCase());
-    if (cat) where.categoryId = cat.id;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const where: any = {};
+  
+  if (filters.statuses?.length) {
+    where.status = { in: filters.statuses };
   }
-  if (filters.department) {
-    const dept = departments.find((d) => d.name.toLowerCase() === filters.department!.toLowerCase());
-    if (dept) where.departmentId = dept.id;
+  
+  if (filters.categories?.length) {
+    const ids = categories
+      .filter((c) => filters.categories!.some((fc) => c.name.toLowerCase().includes(fc.toLowerCase())))
+      .map((c) => c.id);
+    if (ids.length) where.categoryId = { in: ids };
   }
-  if (filters.text) where.name = { contains: filters.text };
+  
+  if (filters.departments?.length) {
+    const ids = departments
+      .filter((d) => filters.departments!.some((fd) => d.name.toLowerCase().includes(fd.toLowerCase())))
+      .map((d) => d.id);
+    if (ids.length) where.departmentId = { in: ids };
+  }
+  
+  if (filters.keyword) {
+    where.OR = [
+      { name: { contains: filters.keyword } },
+      { tag: { contains: filters.keyword } },
+      { serialNumber: { contains: filters.keyword } }
+    ];
+  }
+  
+  if (filters.holderName) {
+    where.allocations = {
+      some: {
+        status: "ACTIVE",
+        user: { name: { contains: filters.holderName } }
+      }
+    };
+  }
+  
+  if (filters.minCost !== undefined || filters.maxCost !== undefined) {
+    where.acquisitionCost = {};
+    if (filters.minCost !== undefined) where.acquisitionCost.gte = filters.minCost;
+    if (filters.maxCost !== undefined) where.acquisitionCost.lte = filters.maxCost;
+  }
+  
+  if (filters.condition) {
+    where.condition = { contains: filters.condition };
+  }
+  
+  if (filters.bookableOnly) {
+    where.isBookable = true;
+  }
 
   const assets = await prisma.asset.findMany({
     where,
